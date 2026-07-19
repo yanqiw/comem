@@ -86,6 +86,14 @@ def test_load_manifest_rejects_an_absent_file(tmp_path) -> None:
         load_manifest(path)
 
 
+def test_load_manifest_rejects_invalid_utf8(tmp_path) -> None:
+    path = tmp_path / "manifest.yaml"
+    path.write_bytes(b"\xff")
+
+    with pytest.raises(ValueError, match=str(path)):
+        load_manifest(path)
+
+
 def test_trial_id_rejects_invalid_components() -> None:
     with pytest.raises(ValueError, match="lowercase SHA-256"):
         trial_id(

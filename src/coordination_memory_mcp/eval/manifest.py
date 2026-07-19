@@ -82,7 +82,7 @@ def load_manifest(path: str | Path) -> ExperimentManifest:
     manifest_path = Path(path)
     try:
         raw = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError) as exc:
+    except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise ValueError(f"cannot load manifest {manifest_path}: {exc}") from exc
     if not isinstance(raw, dict):
         raise ValueError(f"manifest {manifest_path} must contain a YAML object")
