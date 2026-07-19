@@ -1,0 +1,152 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "accepted_handoffs": {
+      "minimum": 0,
+      "title": "Accepted Handoffs",
+      "type": "integer"
+    },
+    "activated_worker_slots": {
+      "minimum": 0,
+      "title": "Activated Worker Slots",
+      "type": "integer"
+    },
+    "agent_compute_seconds": {
+      "minimum": 0,
+      "title": "Agent Compute Seconds",
+      "type": "number"
+    },
+    "all_agent_tokens": {
+      "minimum": 0,
+      "title": "All Agent Tokens",
+      "type": "integer"
+    },
+    "assignment_count": {
+      "minimum": 0,
+      "title": "Assignment Count",
+      "type": "integer"
+    },
+    "available_worker_slots": {
+      "minimum": 0,
+      "title": "Available Worker Slots",
+      "type": "integer"
+    },
+    "claim_latency_seconds": {
+      "items": {
+        "type": "number"
+      },
+      "title": "Claim Latency Seconds",
+      "type": "array"
+    },
+    "critical_path_seconds": {
+      "minimum": 0,
+      "title": "Critical Path Seconds",
+      "type": "number"
+    },
+    "handoffs_total": {
+      "minimum": 0,
+      "title": "Handoffs Total",
+      "type": "integer"
+    },
+    "heartbeat_gap_count": {
+      "minimum": 0,
+      "title": "Heartbeat Gap Count",
+      "type": "integer"
+    },
+    "integrator_wait_seconds": {
+      "minimum": 0,
+      "title": "Integrator Wait Seconds",
+      "type": "number"
+    },
+    "merge_conflict_count": {
+      "minimum": 0,
+      "title": "Merge Conflict Count",
+      "type": "integer"
+    },
+    "needs_fix_decisions": {
+      "minimum": 0,
+      "title": "Needs Fix Decisions",
+      "type": "integer"
+    },
+    "overlapping_worker_paths": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Overlapping Worker Paths",
+      "type": "array"
+    },
+    "rejection_reasons": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Rejection Reasons",
+      "type": "array"
+    },
+    "reviewed_handoffs": {
+      "minimum": 0,
+      "title": "Reviewed Handoffs",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "stale_lease_count": {
+      "minimum": 0,
+      "title": "Stale Lease Count",
+      "type": "integer"
+    },
+    "tagged_coordination_tokens": {
+      "minimum": 0,
+      "title": "Tagged Coordination Tokens",
+      "type": "integer"
+    },
+    "team_wall_seconds": {
+      "minimum": 0,
+      "title": "Team Wall Seconds",
+      "type": "number"
+    },
+    "used_worker_evidence": {
+      "title": "Used Worker Evidence",
+      "type": "boolean"
+    },
+    "worker_commits_in_final": {
+      "minimum": 0,
+      "title": "Worker Commits In Final",
+      "type": "integer"
+    },
+    "worker_commits_total": {
+      "minimum": 0,
+      "title": "Worker Commits Total",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "available_worker_slots",
+    "activated_worker_slots",
+    "handoffs_total",
+    "accepted_handoffs",
+    "worker_commits_total",
+    "worker_commits_in_final",
+    "tagged_coordination_tokens",
+    "all_agent_tokens",
+    "integrator_wait_seconds",
+    "team_wall_seconds",
+    "needs_fix_decisions",
+    "reviewed_handoffs",
+    "critical_path_seconds",
+    "agent_compute_seconds",
+    "claim_latency_seconds",
+    "assignment_count",
+    "heartbeat_gap_count",
+    "stale_lease_count",
+    "merge_conflict_count",
+    "overlapping_worker_paths",
+    "rejection_reasons",
+    "used_worker_evidence"
+  ],
+  "title": "CoordinationMetrics",
+  "type": "object"
+}

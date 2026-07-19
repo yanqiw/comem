@@ -1,0 +1,470 @@
+{
+  "$defs": {
+    "AgentProduct": {
+      "enum": [
+        "codex",
+        "claude_code",
+        "opencode"
+      ],
+      "title": "AgentProduct",
+      "type": "string"
+    },
+    "BenchmarkName": {
+      "enum": [
+        "deepswe",
+        "terminal_bench"
+      ],
+      "title": "BenchmarkName",
+      "type": "string"
+    },
+    "BudgetMode": {
+      "enum": [
+        "budget_matched",
+        "team_scaled"
+      ],
+      "title": "BudgetMode",
+      "type": "string"
+    },
+    "CoordinationMetrics": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted_handoffs": {
+          "minimum": 0,
+          "title": "Accepted Handoffs",
+          "type": "integer"
+        },
+        "activated_worker_slots": {
+          "minimum": 0,
+          "title": "Activated Worker Slots",
+          "type": "integer"
+        },
+        "agent_compute_seconds": {
+          "minimum": 0,
+          "title": "Agent Compute Seconds",
+          "type": "number"
+        },
+        "all_agent_tokens": {
+          "minimum": 0,
+          "title": "All Agent Tokens",
+          "type": "integer"
+        },
+        "assignment_count": {
+          "minimum": 0,
+          "title": "Assignment Count",
+          "type": "integer"
+        },
+        "available_worker_slots": {
+          "minimum": 0,
+          "title": "Available Worker Slots",
+          "type": "integer"
+        },
+        "claim_latency_seconds": {
+          "items": {
+            "type": "number"
+          },
+          "title": "Claim Latency Seconds",
+          "type": "array"
+        },
+        "critical_path_seconds": {
+          "minimum": 0,
+          "title": "Critical Path Seconds",
+          "type": "number"
+        },
+        "handoffs_total": {
+          "minimum": 0,
+          "title": "Handoffs Total",
+          "type": "integer"
+        },
+        "heartbeat_gap_count": {
+          "minimum": 0,
+          "title": "Heartbeat Gap Count",
+          "type": "integer"
+        },
+        "integrator_wait_seconds": {
+          "minimum": 0,
+          "title": "Integrator Wait Seconds",
+          "type": "number"
+        },
+        "merge_conflict_count": {
+          "minimum": 0,
+          "title": "Merge Conflict Count",
+          "type": "integer"
+        },
+        "needs_fix_decisions": {
+          "minimum": 0,
+          "title": "Needs Fix Decisions",
+          "type": "integer"
+        },
+        "overlapping_worker_paths": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Overlapping Worker Paths",
+          "type": "array"
+        },
+        "rejection_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Rejection Reasons",
+          "type": "array"
+        },
+        "reviewed_handoffs": {
+          "minimum": 0,
+          "title": "Reviewed Handoffs",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "stale_lease_count": {
+          "minimum": 0,
+          "title": "Stale Lease Count",
+          "type": "integer"
+        },
+        "tagged_coordination_tokens": {
+          "minimum": 0,
+          "title": "Tagged Coordination Tokens",
+          "type": "integer"
+        },
+        "team_wall_seconds": {
+          "minimum": 0,
+          "title": "Team Wall Seconds",
+          "type": "number"
+        },
+        "used_worker_evidence": {
+          "title": "Used Worker Evidence",
+          "type": "boolean"
+        },
+        "worker_commits_in_final": {
+          "minimum": 0,
+          "title": "Worker Commits In Final",
+          "type": "integer"
+        },
+        "worker_commits_total": {
+          "minimum": 0,
+          "title": "Worker Commits Total",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "available_worker_slots",
+        "activated_worker_slots",
+        "handoffs_total",
+        "accepted_handoffs",
+        "worker_commits_total",
+        "worker_commits_in_final",
+        "tagged_coordination_tokens",
+        "all_agent_tokens",
+        "integrator_wait_seconds",
+        "team_wall_seconds",
+        "needs_fix_decisions",
+        "reviewed_handoffs",
+        "critical_path_seconds",
+        "agent_compute_seconds",
+        "claim_latency_seconds",
+        "assignment_count",
+        "heartbeat_gap_count",
+        "stale_lease_count",
+        "merge_conflict_count",
+        "overlapping_worker_paths",
+        "rejection_reasons",
+        "used_worker_evidence"
+      ],
+      "title": "CoordinationMetrics",
+      "type": "object"
+    },
+    "FailureCategory": {
+      "enum": [
+        "solution_incorrect",
+        "coordination_failure",
+        "budget_exhausted",
+        "deadline_exceeded",
+        "agent_process_error",
+        "human_dependency",
+        "infrastructure_error",
+        "verifier_error"
+      ],
+      "title": "FailureCategory",
+      "type": "string"
+    },
+    "TokenUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "cached_input_tokens": {
+          "minimum": 0,
+          "title": "Cached Input Tokens",
+          "type": "integer"
+        },
+        "input_tokens": {
+          "minimum": 0,
+          "title": "Input Tokens",
+          "type": "integer"
+        },
+        "output_tokens": {
+          "minimum": 0,
+          "title": "Output Tokens",
+          "type": "integer"
+        },
+        "total_tokens": {
+          "minimum": 0,
+          "title": "Total Tokens",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "cached_input_tokens",
+        "output_tokens",
+        "total_tokens"
+      ],
+      "title": "TokenUsage",
+      "type": "object"
+    },
+    "TrialStatus": {
+      "enum": [
+        "scheduled",
+        "starting",
+        "running",
+        "collecting",
+        "completed",
+        "invalid_infrastructure"
+      ],
+      "title": "TrialStatus",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/AgentProduct"
+    },
+    "agent_compute_seconds": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Agent Compute Seconds"
+    },
+    "api_cost_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Api Cost Usd"
+    },
+    "artifact_root": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Artifact Root"
+    },
+    "artifact_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Artifact Sha256"
+    },
+    "attempt_no": {
+      "minimum": 1,
+      "title": "Attempt No",
+      "type": "integer"
+    },
+    "benchmark": {
+      "$ref": "#/$defs/BenchmarkName"
+    },
+    "completed_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Completed At"
+    },
+    "coordination": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CoordinationMetrics"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "critical_path_seconds": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Critical Path Seconds"
+    },
+    "experiment_id": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Experiment Id",
+      "type": "string"
+    },
+    "failure_category": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FailureCategory"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "official_reward": {
+      "anyOf": [
+        {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Official Reward"
+    },
+    "official_reward_fields": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "title": "Official Reward Fields",
+      "type": "object"
+    },
+    "profile": {
+      "$ref": "#/$defs/BudgetMode"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "started_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Started At"
+    },
+    "status": {
+      "$ref": "#/$defs/TrialStatus"
+    },
+    "task_id": {
+      "title": "Task Id",
+      "type": "string"
+    },
+    "team_wall_seconds": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Team Wall Seconds"
+    },
+    "token_usage": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TokenUsage"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "trial_id": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Trial Id",
+      "type": "string"
+    },
+    "trial_index": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Trial Index",
+      "type": "integer"
+    },
+    "verifier_output_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Verifier Output Sha256"
+    }
+  },
+  "required": [
+    "experiment_id",
+    "trial_id",
+    "benchmark",
+    "task_id",
+    "agent",
+    "profile",
+    "trial_index",
+    "attempt_no",
+    "status",
+    "official_reward_fields",
+    "failure_category",
+    "started_at",
+    "completed_at",
+    "token_usage",
+    "coordination",
+    "artifact_root",
+    "artifact_sha256",
+    "verifier_output_sha256"
+  ],
+  "title": "TrialResult",
+  "type": "object"
+}

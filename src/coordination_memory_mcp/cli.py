@@ -13,6 +13,7 @@ import argparse
 import os
 
 from coordination_memory_mcp import console, loop_runner, scaffold, server
+from coordination_memory_mcp.eval import cli as eval_cli
 from coordination_memory_mcp.loop_models import LoopConfig
 from coordination_memory_mcp.store import CoordinationMemory
 
@@ -30,6 +31,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {_version()}")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    eval_cli.configure_parser(sub)
 
     sub.add_parser("serve", help="Run the stdio MCP server.")
 
@@ -108,7 +111,13 @@ def _run_init(target_dir: str, tools: str, force: bool) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "eval":
+        try:
+            return eval_cli.run(args)
+        except ValueError as exc:
+            parser.error(str(exc))
     if args.command == "serve":
         server.main()
     elif args.command == "dashboard":

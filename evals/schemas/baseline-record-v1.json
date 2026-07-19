@@ -1,0 +1,367 @@
+{
+  "$defs": {
+    "AgentProduct": {
+      "enum": [
+        "codex",
+        "claude_code",
+        "opencode"
+      ],
+      "title": "AgentProduct",
+      "type": "string"
+    },
+    "BaselineDataKind": {
+      "enum": [
+        "aggregate_only",
+        "task_level"
+      ],
+      "title": "BaselineDataKind",
+      "type": "string"
+    },
+    "BenchmarkName": {
+      "enum": [
+        "deepswe",
+        "terminal_bench"
+      ],
+      "title": "BenchmarkName",
+      "type": "string"
+    },
+    "BudgetBasis": {
+      "enum": [
+        "configured_hard_limit",
+        "derived_estimate",
+        "observed_ex_post"
+      ],
+      "title": "BudgetBasis",
+      "type": "string"
+    },
+    "ComparabilityGrade": {
+      "enum": [
+        "A",
+        "B",
+        "C"
+      ],
+      "title": "ComparabilityGrade",
+      "type": "string"
+    },
+    "LimitKind": {
+      "enum": [
+        "none",
+        "tokens",
+        "cost_usd"
+      ],
+      "title": "LimitKind",
+      "type": "string"
+    },
+    "RunnerName": {
+      "enum": [
+        "pier",
+        "harbor"
+      ],
+      "title": "RunnerName",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/AgentProduct"
+    },
+    "agent_package_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Agent Package Sha256"
+    },
+    "agent_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Agent Version"
+    },
+    "baseline_id": {
+      "title": "Baseline Id",
+      "type": "string"
+    },
+    "benchmark": {
+      "$ref": "#/$defs/BenchmarkName"
+    },
+    "benchmark_version": {
+      "title": "Benchmark Version",
+      "type": "string"
+    },
+    "budget_basis": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BudgetBasis"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "comparability_grade": {
+      "$ref": "#/$defs/ComparabilityGrade"
+    },
+    "cost_per_task": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cost Per Task"
+    },
+    "data_kind": {
+      "$ref": "#/$defs/BaselineDataKind"
+    },
+    "effort": {
+      "title": "Effort",
+      "type": "string"
+    },
+    "environment_digest": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Environment Digest"
+    },
+    "limit_kind": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LimitKind"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "limit_value": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Limit Value"
+    },
+    "model": {
+      "title": "Model",
+      "type": "string"
+    },
+    "pass_at_1": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Pass At 1",
+      "type": "number"
+    },
+    "resource_policy_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Resource Policy Sha256"
+    },
+    "retrieved_at": {
+      "format": "date-time",
+      "title": "Retrieved At",
+      "type": "string"
+    },
+    "runner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunnerName"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "runner_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Runner Version"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "source_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "source_url": {
+      "title": "Source Url",
+      "type": "string"
+    },
+    "source_version": {
+      "title": "Source Version",
+      "type": "string"
+    },
+    "task_count": {
+      "exclusiveMinimum": 0,
+      "title": "Task Count",
+      "type": "integer"
+    },
+    "task_ids": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Task Ids"
+    },
+    "task_manifest_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Task Manifest Sha256"
+    },
+    "task_revision_or_commit": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Task Revision Or Commit"
+    },
+    "task_scores": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Task Scores"
+    },
+    "time_per_task_seconds": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Time Per Task Seconds"
+    },
+    "tokens_per_task": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tokens Per Task"
+    },
+    "verifier_digest": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Verifier Digest"
+    }
+  },
+  "required": [
+    "baseline_id",
+    "source_version",
+    "retrieved_at",
+    "agent",
+    "agent_version",
+    "agent_package_sha256",
+    "model",
+    "effort",
+    "benchmark",
+    "benchmark_version",
+    "task_count",
+    "task_ids",
+    "task_revision_or_commit",
+    "task_manifest_sha256",
+    "runner",
+    "runner_version",
+    "environment_digest",
+    "verifier_digest",
+    "resource_policy_sha256",
+    "budget_basis",
+    "limit_kind",
+    "limit_value",
+    "pass_at_1",
+    "source_url",
+    "source_sha256",
+    "comparability_grade",
+    "data_kind",
+    "task_scores"
+  ],
+  "title": "BaselineRecord",
+  "type": "object"
+}

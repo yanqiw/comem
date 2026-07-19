@@ -1,0 +1,5 @@
+aggregate_multiplier: "4"
+basis: observed_ex_post
+limit_kind: none
+limit_value: null
+mode: team_scaled

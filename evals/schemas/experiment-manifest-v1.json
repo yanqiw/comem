@@ -1,0 +1,470 @@
+{
+  "$defs": {
+    "AgentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_version": {
+          "title": "Agent Version",
+          "type": "string"
+        },
+        "effort": {
+          "title": "Effort",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "package_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Package Sha256",
+          "type": "string"
+        },
+        "product": {
+          "$ref": "#/$defs/AgentProduct"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "product",
+        "agent_version",
+        "package_sha256",
+        "model",
+        "effort",
+        "provider"
+      ],
+      "title": "AgentConfig",
+      "type": "object"
+    },
+    "AgentProduct": {
+      "enum": [
+        "codex",
+        "claude_code",
+        "opencode"
+      ],
+      "title": "AgentProduct",
+      "type": "string"
+    },
+    "BaselineBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline_id": {
+          "title": "Baseline Id",
+          "type": "string"
+        },
+        "comparison_kind": {
+          "$ref": "#/$defs/ComparisonKind"
+        },
+        "retrieved_at": {
+          "format": "date-time",
+          "title": "Retrieved At",
+          "type": "string"
+        },
+        "source_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Source Sha256",
+          "type": "string"
+        },
+        "source_version": {
+          "title": "Source Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "baseline_id",
+        "source_version",
+        "retrieved_at",
+        "source_sha256",
+        "comparison_kind"
+      ],
+      "title": "BaselineBinding",
+      "type": "object"
+    },
+    "BenchmarkName": {
+      "enum": [
+        "deepswe",
+        "terminal_bench"
+      ],
+      "title": "BenchmarkName",
+      "type": "string"
+    },
+    "BenchmarkRef": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/BenchmarkName"
+        },
+        "task_count": {
+          "exclusiveMinimum": 0,
+          "title": "Task Count",
+          "type": "integer"
+        },
+        "task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Task Ids",
+          "type": "array"
+        },
+        "task_manifest_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Task Manifest Sha256",
+          "type": "string"
+        },
+        "task_revision_or_commit": {
+          "title": "Task Revision Or Commit",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "task_ids",
+        "task_count",
+        "task_revision_or_commit",
+        "task_manifest_sha256"
+      ],
+      "title": "BenchmarkRef",
+      "type": "object"
+    },
+    "BudgetBasis": {
+      "enum": [
+        "configured_hard_limit",
+        "derived_estimate",
+        "observed_ex_post"
+      ],
+      "title": "BudgetBasis",
+      "type": "string"
+    },
+    "BudgetConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "aggregate_multiplier": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Aggregate Multiplier"
+        },
+        "basis": {
+          "$ref": "#/$defs/BudgetBasis"
+        },
+        "limit_kind": {
+          "$ref": "#/$defs/LimitKind"
+        },
+        "limit_value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Limit Value"
+        },
+        "mode": {
+          "$ref": "#/$defs/BudgetMode"
+        }
+      },
+      "required": [
+        "mode",
+        "basis",
+        "limit_kind",
+        "limit_value",
+        "aggregate_multiplier"
+      ],
+      "title": "BudgetConfig",
+      "type": "object"
+    },
+    "BudgetMode": {
+      "enum": [
+        "budget_matched",
+        "team_scaled"
+      ],
+      "title": "BudgetMode",
+      "type": "string"
+    },
+    "CohortKind": {
+      "enum": [
+        "oracle",
+        "smoke",
+        "pilot",
+        "formal"
+      ],
+      "title": "CohortKind",
+      "type": "string"
+    },
+    "ComparisonKind": {
+      "enum": [
+        "aggregate_external",
+        "paired_task_level"
+      ],
+      "title": "ComparisonKind",
+      "type": "string"
+    },
+    "LimitKind": {
+      "enum": [
+        "none",
+        "tokens",
+        "cost_usd"
+      ],
+      "title": "LimitKind",
+      "type": "string"
+    },
+    "NetworkPolicy": {
+      "enum": [
+        "denied",
+        "allowlist"
+      ],
+      "title": "NetworkPolicy",
+      "type": "string"
+    },
+    "ResourcePolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "cpu_cores": {
+          "exclusiveMinimum": 0,
+          "title": "Cpu Cores",
+          "type": "integer"
+        },
+        "memory_mb": {
+          "exclusiveMinimum": 0,
+          "title": "Memory Mb",
+          "type": "integer"
+        },
+        "network_allowlist": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Network Allowlist",
+          "type": "array"
+        },
+        "network_policy": {
+          "$ref": "#/$defs/NetworkPolicy"
+        },
+        "wall_time_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Wall Time Seconds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wall_time_seconds",
+        "cpu_cores",
+        "memory_mb",
+        "network_policy"
+      ],
+      "title": "ResourcePolicy",
+      "type": "object"
+    },
+    "RunnerConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "image_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Image Digest",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/$defs/RunnerName"
+        },
+        "verifier_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Verifier Digest",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "image_digest",
+        "verifier_digest"
+      ],
+      "title": "RunnerConfig",
+      "type": "object"
+    },
+    "RunnerName": {
+      "enum": [
+        "pier",
+        "harbor"
+      ],
+      "title": "RunnerName",
+      "type": "string"
+    },
+    "TreatmentConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "comem_commit_sha": {
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "title": "Comem Commit Sha",
+          "type": "string"
+        },
+        "heartbeat_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Heartbeat Seconds",
+          "type": "integer"
+        },
+        "integrator_count": {
+          "const": 1,
+          "default": 1,
+          "title": "Integrator Count",
+          "type": "integer"
+        },
+        "lease_grace_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Lease Grace Seconds",
+          "type": "integer"
+        },
+        "lease_ttl_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Lease Ttl Seconds",
+          "type": "integer"
+        },
+        "max_infrastructure_restarts": {
+          "const": 1,
+          "default": 1,
+          "title": "Max Infrastructure Restarts",
+          "type": "integer"
+        },
+        "prompt_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Prompt Sha256",
+          "type": "string"
+        },
+        "shutdown_grace_seconds": {
+          "exclusiveMinimum": 0,
+          "title": "Shutdown Grace Seconds",
+          "type": "integer"
+        },
+        "topology_name": {
+          "const": "one_integrator_three_workers",
+          "title": "Topology Name",
+          "type": "string"
+        },
+        "worker_slots": {
+          "maximum": 3,
+          "minimum": 1,
+          "title": "Worker Slots",
+          "type": "integer"
+        },
+        "workspace_mode": {
+          "$ref": "#/$defs/WorkspaceMode"
+        }
+      },
+      "required": [
+        "topology_name",
+        "worker_slots",
+        "workspace_mode",
+        "heartbeat_seconds",
+        "lease_ttl_seconds",
+        "lease_grace_seconds",
+        "shutdown_grace_seconds",
+        "comem_commit_sha",
+        "prompt_sha256"
+      ],
+      "title": "TreatmentConfig",
+      "type": "object"
+    },
+    "WorkspaceMode": {
+      "enum": [
+        "git_worktree",
+        "shared_integrator"
+      ],
+      "title": "WorkspaceMode",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "agent": {
+      "$ref": "#/$defs/AgentConfig"
+    },
+    "baseline": {
+      "$ref": "#/$defs/BaselineBinding"
+    },
+    "benchmark": {
+      "$ref": "#/$defs/BenchmarkRef"
+    },
+    "budget": {
+      "$ref": "#/$defs/BudgetConfig"
+    },
+    "cohort": {
+      "$ref": "#/$defs/CohortKind"
+    },
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "pricing_snapshot_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Pricing Snapshot Sha256",
+      "type": "string"
+    },
+    "resource_policy": {
+      "$ref": "#/$defs/ResourcePolicy"
+    },
+    "runner": {
+      "$ref": "#/$defs/RunnerConfig"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "treatment": {
+      "$ref": "#/$defs/TreatmentConfig"
+    },
+    "trial_count": {
+      "exclusiveMinimum": 0,
+      "title": "Trial Count",
+      "type": "integer"
+    },
+    "trials_per_task": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Trials Per Task",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cohort",
+    "created_at",
+    "agent",
+    "benchmark",
+    "runner",
+    "resource_policy",
+    "budget",
+    "treatment",
+    "trials_per_task",
+    "trial_count",
+    "pricing_snapshot_sha256",
+    "baseline"
+  ],
+  "title": "ExperimentManifest",
+  "type": "object"
+}

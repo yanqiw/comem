@@ -10,7 +10,7 @@ def test_help_runs(capsys: pytest.CaptureFixture[str]) -> None:
         cli.main(["--help"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
-    for sub in ("serve", "dashboard", "init", "loop"):
+    for sub in ("serve", "dashboard", "init", "loop", "eval"):
         assert sub in out
 
 
