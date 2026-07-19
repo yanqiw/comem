@@ -27,6 +27,8 @@ classifiers = [
 ]
 dependencies = [
   "mcp>=1.27.0",
+  "pydantic>=2.13,<3",
+  "PyYAML>=6.0,<7",
 ]
 
 [project.urls]
