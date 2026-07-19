@@ -185,12 +185,7 @@ def _atomic_write_manifest(output_path: str | Path, manifest: ExperimentManifest
             prefix=f".{destination.name}.", suffix=".tmp", dir=destination.parent
         )
         temporary_path = Path(name)
-        try:
-            os.close(descriptor)
-        except OSError:
-            with suppress(OSError):
-                os.close(descriptor)
-            raise
+        os.close(descriptor)
         write_manifest(temporary_path, manifest)
         os.replace(temporary_path, destination)
         temporary_path = None

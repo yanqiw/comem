@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import suppress
 from decimal import Decimal
 from pathlib import Path
 
@@ -240,27 +239,24 @@ def test_close_failure_preserves_output_and_cleans_owned_temporary_file(
     output_path = tmp_path / "manifest.yaml"
     output_path.write_text("preserve-me\n", encoding="utf-8")
     real_close = validation.os.close
-    descriptors: list[int] = []
+    close_attempts = 0
 
-    def fail_first_close(descriptor: int) -> None:
-        descriptors.append(descriptor)
-        if len(descriptors) == 1:
+    def close_then_fail(descriptor: int) -> None:
+        nonlocal close_attempts
+        close_attempts += 1
+        if close_attempts == 1:
+            real_close(descriptor)
             raise OSError("injected close failure")
         real_close(descriptor)
 
-    monkeypatch.setattr(validation.os, "close", fail_first_close)
-    try:
-        with pytest.raises(OSError, match="injected close failure"):
-            validation._atomic_write_manifest(output_path, valid_manifest())
+    monkeypatch.setattr(validation.os, "close", close_then_fail)
 
-        assert output_path.read_text(encoding="utf-8") == "preserve-me\n"
-        assert not list(tmp_path.glob(".manifest.yaml.*.tmp"))
-    finally:
-        if len(descriptors) == 1:
-            with suppress(OSError):
-                real_close(descriptors[0])
-        for temporary_path in tmp_path.glob(".manifest.yaml.*.tmp"):
-            temporary_path.unlink()
+    with pytest.raises(OSError, match="injected close failure"):
+        validation._atomic_write_manifest(output_path, valid_manifest())
+
+    assert close_attempts == 1
+    assert output_path.read_bytes() == b"preserve-me\n"
+    assert not list(tmp_path.glob(".manifest.yaml.*.tmp"))
 
 
 def test_build_rejects_unknown_baseline_and_malformed_draft_root(tmp_path: Path) -> None:
