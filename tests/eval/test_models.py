@@ -10,20 +10,27 @@ from coordination_memory_mcp.eval.models import (
     AgentConfig,
     AgentProduct,
     BaselineBinding,
+    BaselineDataKind,
+    BaselineRecord,
     BenchmarkName,
     BenchmarkRef,
     BudgetBasis,
     BudgetConfig,
     BudgetMode,
     CohortKind,
+    ComparabilityGrade,
     ComparisonKind,
+    CoordinationMetrics,
     ExperimentManifest,
+    FailureCategory,
     LimitKind,
     NetworkPolicy,
     ResourcePolicy,
     RunnerConfig,
     RunnerName,
     TreatmentConfig,
+    TrialResult,
+    TrialStatus,
     WorkspaceMode,
 )
 
@@ -182,4 +189,143 @@ def test_formal_and_pilot_require_three_trials() -> None:
                     "trials_per_task": 2,
                     "trial_count": 4,
                 }
-            )
+        )
+
+
+def valid_baseline_record() -> BaselineRecord:
+    return BaselineRecord(
+        schema_version=1,
+        baseline_id="aa-v1.1-codex-deepswe",
+        source_version="1.1",
+        retrieved_at=datetime(2026, 7, 19, tzinfo=UTC),
+        agent=AgentProduct.CODEX,
+        agent_version="0.42.0",
+        agent_package_sha256=SHA_A,
+        model="gpt-5.3-codex",
+        effort="high",
+        benchmark=BenchmarkName.DEEPSWE,
+        benchmark_version="1.1",
+        task_count=2,
+        task_ids=("task-a", "task-b"),
+        task_revision_or_commit="deepswe-v1.1",
+        task_manifest_sha256=SHA_B,
+        runner=RunnerName.PIER,
+        runner_version="0.3.0",
+        environment_digest=SHA_B,
+        verifier_digest=SHA_C,
+        resource_policy_sha256=SHA_A,
+        budget_basis=BudgetBasis.OBSERVED_EX_POST,
+        limit_kind=LimitKind.NONE,
+        limit_value=None,
+        pass_at_1=0.5,
+        tokens_per_task=1000.0,
+        cost_per_task=2.5,
+        time_per_task_seconds=600.0,
+        source_url="https://artificialanalysis.ai/agents/coding-agents/",
+        source_sha256=SHA_A,
+        comparability_grade=ComparabilityGrade.A,
+        data_kind=BaselineDataKind.AGGREGATE_ONLY,
+        task_scores=None,
+    )
+
+
+def test_baseline_record_validates_data_granularity() -> None:
+    common = {
+        key: value
+        for key, value in valid_baseline_record().model_dump().items()
+        if key not in {"data_kind", "task_scores"}
+    }
+    with pytest.raises(ValidationError, match="task_scores"):
+        BaselineRecord(**common, data_kind=BaselineDataKind.TASK_LEVEL, task_scores=None)
+    record = BaselineRecord(
+        **common,
+        data_kind=BaselineDataKind.TASK_LEVEL,
+        task_scores={"task-a": 1.0, "task-b": 0.0},
+    )
+    assert record.pass_at_1 == 0.5
+
+
+def test_baseline_pass_at_1_is_bounded() -> None:
+    with pytest.raises(ValidationError, match="less than or equal to 1"):
+        BaselineRecord.model_validate(
+            {**valid_baseline_record().model_dump(), "pass_at_1": 1.01}
+        )
+
+
+def valid_trial_result_fields() -> dict[str, object]:
+    return {
+        "schema_version": 1,
+        "experiment_id": SHA_A,
+        "trial_id": SHA_B,
+        "benchmark": BenchmarkName.DEEPSWE,
+        "task_id": "task-a",
+        "agent": AgentProduct.CODEX,
+        "profile": BudgetMode.BUDGET_MATCHED,
+        "trial_index": 1,
+        "attempt_no": 1,
+        "official_reward_fields": {"resolved": 1.0},
+        "started_at": datetime(2026, 7, 19, tzinfo=UTC),
+        "token_usage": None,
+        "api_cost_usd": None,
+        "team_wall_seconds": None,
+        "agent_compute_seconds": None,
+        "critical_path_seconds": None,
+        "coordination": None,
+        "artifact_root": None,
+        "artifact_sha256": None,
+        "verifier_output_sha256": None,
+    }
+
+
+def test_coordination_metrics_derive_rates_from_raw_values() -> None:
+    metrics = CoordinationMetrics(
+        schema_version=1,
+        available_worker_slots=3,
+        activated_worker_slots=2,
+        handoffs_total=4,
+        accepted_handoffs=3,
+        worker_commits_total=5,
+        worker_commits_in_final=2,
+        tagged_coordination_tokens=100,
+        all_agent_tokens=1000,
+        integrator_wait_seconds=10.0,
+        team_wall_seconds=100.0,
+        needs_fix_decisions=1,
+        reviewed_handoffs=4,
+        critical_path_seconds=70.0,
+        agent_compute_seconds=140.0,
+        claim_latency_seconds=(1.0, 2.0),
+        assignment_count=4,
+        heartbeat_gap_count=0,
+        stale_lease_count=0,
+        merge_conflict_count=0,
+        overlapping_worker_paths=(),
+        rejection_reasons=(),
+        used_worker_evidence=True,
+    )
+    assert metrics.worker_activation_rate == pytest.approx(2 / 3)
+    assert metrics.accepted_handoff_rate == 0.75
+    assert metrics.parallel_efficiency == 0.5
+
+
+def test_invalid_infrastructure_trial_has_no_official_reward() -> None:
+    with pytest.raises(ValidationError, match="must not have an official reward"):
+        TrialResult(
+            **valid_trial_result_fields(),
+            status=TrialStatus.INVALID_INFRASTRUCTURE,
+            official_reward=0.0,
+            failure_category=FailureCategory.INFRASTRUCTURE_ERROR,
+            completed_at=datetime(2026, 7, 19, 1, tzinfo=UTC),
+        )
+
+
+def test_completed_trial_requires_reward_and_completion_time() -> None:
+    fields = valid_trial_result_fields()
+    with pytest.raises(ValidationError, match="completed trial"):
+        TrialResult(
+            **fields,
+            status=TrialStatus.COMPLETED,
+            official_reward=None,
+            failure_category=None,
+            completed_at=None,
+        )
