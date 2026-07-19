@@ -427,6 +427,20 @@ class BaselineRecord(StrictModel):
     data_kind: BaselineDataKind
     task_scores: dict[str, float] | None
 
+    @field_validator("retrieved_at", mode="before")
+    @classmethod
+    def parse_retrieved_at(cls, value: object) -> object:
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value
+
+    @field_validator("limit_value", mode="before")
+    @classmethod
+    def parse_limit_value(cls, value: object) -> object:
+        if isinstance(value, str):
+            return Decimal(value)
+        return value
+
     @field_validator("agent", mode="before")
     @classmethod
     def parse_agent(cls, value: object) -> object:
@@ -545,6 +559,13 @@ class BaselineSnapshot(StrictModel):
     input_sha256: Sha256
     records_sha256: Sha256
     record_count: int = Field(gt=0)
+
+    @field_validator("retrieved_at", mode="before")
+    @classmethod
+    def parse_retrieved_at(cls, value: object) -> object:
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value
 
     @field_validator("source_version")
     @classmethod
