@@ -117,6 +117,28 @@ def test_models_reject_numeric_strings() -> None:
         BenchmarkRef.model_validate({**benchmark.model_dump(), "task_count": "2"})
 
 
+def test_manifest_accepts_serialized_enums_and_collections() -> None:
+    manifest = valid_manifest()
+    serialized = manifest.model_dump()
+    serialized["cohort"] = "formal"
+    serialized["baseline"]["comparison_kind"] = "aggregate_external"
+    serialized["agent"]["product"] = "codex"
+    serialized["benchmark"]["name"] = "deepswe"
+    serialized["benchmark"]["task_ids"] = ["task-b", "task-a"]
+    serialized["runner"]["name"] = "pier"
+    serialized["resource_policy"]["network_policy"] = "allowlist"
+    serialized["resource_policy"]["network_allowlist"] = ["api.openai.com"]
+    serialized["budget"]["mode"] = "budget_matched"
+    serialized["budget"]["basis"] = "observed_ex_post"
+    serialized["budget"]["limit_kind"] = "none"
+    serialized["treatment"]["workspace_mode"] = "git_worktree"
+
+    validated = ExperimentManifest.model_validate(serialized)
+
+    assert validated.benchmark.task_ids == ("task-a", "task-b")
+    assert validated.resource_policy.network_allowlist == ("api.openai.com",)
+
+
 def test_manifest_rejects_duplicate_tasks_and_wrong_trial_count() -> None:
     manifest = valid_manifest()
     benchmark = manifest.benchmark.model_copy(

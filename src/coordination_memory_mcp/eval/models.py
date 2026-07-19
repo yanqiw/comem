@@ -88,6 +88,18 @@ def _canonicalize_entries(values: tuple[str, ...], field_name: str) -> tuple[str
     return tuple(sorted(entries))
 
 
+def _parse_enum(value: object, enum_type: type[StrEnum]) -> object:
+    if isinstance(value, str):
+        return enum_type(value)
+    return value
+
+
+def _parse_collection(value: object) -> object:
+    if isinstance(value, list):
+        return tuple(value)
+    return value
+
+
 class AgentConfig(StrictModel):
     product: AgentProduct
     agent_version: str
@@ -95,6 +107,11 @@ class AgentConfig(StrictModel):
     model: str
     effort: str
     provider: str
+
+    @field_validator("product", mode="before")
+    @classmethod
+    def parse_product(cls, value: object) -> object:
+        return _parse_enum(value, AgentProduct)
 
     @field_validator("agent_version", "model", "effort", "provider")
     @classmethod
@@ -109,6 +126,16 @@ class BenchmarkRef(StrictModel):
     task_count: int = Field(gt=0)
     task_revision_or_commit: str
     task_manifest_sha256: Sha256
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def parse_name(cls, value: object) -> object:
+        return _parse_enum(value, BenchmarkName)
+
+    @field_validator("task_ids", mode="before")
+    @classmethod
+    def parse_task_ids(cls, value: object) -> object:
+        return _parse_collection(value)
 
     @field_validator("version", "task_revision_or_commit")
     @classmethod
@@ -133,6 +160,11 @@ class RunnerConfig(StrictModel):
     image_digest: Sha256
     verifier_digest: Sha256
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def parse_name(cls, value: object) -> object:
+        return _parse_enum(value, RunnerName)
+
     @field_validator("version")
     @classmethod
     def validate_text(cls, value: str) -> str:
@@ -146,6 +178,16 @@ class ResourcePolicy(StrictModel):
     network_policy: NetworkPolicy
     network_allowlist: tuple[str, ...] = ()
 
+    @field_validator("network_policy", mode="before")
+    @classmethod
+    def parse_network_policy(cls, value: object) -> object:
+        return _parse_enum(value, NetworkPolicy)
+
+    @field_validator("network_allowlist", mode="before")
+    @classmethod
+    def parse_network_allowlist(cls, value: object) -> object:
+        return _parse_collection(value)
+
     @field_validator("network_allowlist")
     @classmethod
     def validate_network_allowlist(cls, values: tuple[str, ...]) -> tuple[str, ...]:
@@ -158,6 +200,21 @@ class BudgetConfig(StrictModel):
     limit_kind: LimitKind
     limit_value: Decimal | None
     aggregate_multiplier: Decimal = Field(gt=0)
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def parse_mode(cls, value: object) -> object:
+        return _parse_enum(value, BudgetMode)
+
+    @field_validator("basis", mode="before")
+    @classmethod
+    def parse_basis(cls, value: object) -> object:
+        return _parse_enum(value, BudgetBasis)
+
+    @field_validator("limit_kind", mode="before")
+    @classmethod
+    def parse_limit_kind(cls, value: object) -> object:
+        return _parse_enum(value, LimitKind)
 
     @model_validator(mode="after")
     def validate_limit(self) -> BudgetConfig:
@@ -182,6 +239,11 @@ class TreatmentConfig(StrictModel):
     comem_commit_sha: GitCommit
     prompt_sha256: Sha256
 
+    @field_validator("workspace_mode", mode="before")
+    @classmethod
+    def parse_workspace_mode(cls, value: object) -> object:
+        return _parse_enum(value, WorkspaceMode)
+
     @model_validator(mode="after")
     def validate_lease_timing(self) -> TreatmentConfig:
         if self.lease_ttl_seconds <= self.heartbeat_seconds:
@@ -197,6 +259,11 @@ class BaselineBinding(StrictModel):
     retrieved_at: datetime
     source_sha256: Sha256
     comparison_kind: ComparisonKind
+
+    @field_validator("comparison_kind", mode="before")
+    @classmethod
+    def parse_comparison_kind(cls, value: object) -> object:
+        return _parse_enum(value, ComparisonKind)
 
     @field_validator("baseline_id", "source_version")
     @classmethod
@@ -224,6 +291,11 @@ class ExperimentInputs(StrictModel):
     trials_per_task: int = Field(ge=1, le=3)
     trial_count: int = Field(gt=0)
     pricing_snapshot_sha256: Sha256
+
+    @field_validator("cohort", mode="before")
+    @classmethod
+    def parse_cohort(cls, value: object) -> object:
+        return _parse_enum(value, CohortKind)
 
     @field_validator("created_at")
     @classmethod
