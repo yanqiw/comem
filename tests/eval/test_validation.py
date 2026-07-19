@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from contextlib import suppress
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 import yaml
 
+import coordination_memory_mcp.eval.validation as validation
 from coordination_memory_mcp.eval.baseline_registry import sync_snapshot
 from coordination_memory_mcp.eval.manifest import experiment_id, load_manifest
 from coordination_memory_mcp.eval.models import (
@@ -89,6 +91,16 @@ def test_deepswe_requires_pier_at_least_030() -> None:
         validate_manifest_against_baseline(manifest, record_matching_manifest(manifest))
 
 
+@pytest.mark.parametrize("version", ["pier-0.3.0", "0.3.0-rc.1"])
+def test_deepswe_rejects_nonnumeric_or_prerelease_pier_versions(version: str) -> None:
+    manifest = valid_manifest().model_copy(
+        update={"runner": valid_manifest().runner.model_copy(update={"version": version})}
+    )
+
+    with pytest.raises(ValueError, match=r"DeepSWE requires Pier >= 0\.3\.0"):
+        validate_manifest_against_baseline(manifest, record_matching_manifest(manifest))
+
+
 def test_formal_manifest_requires_three_workers() -> None:
     manifest = valid_manifest()
     treatment = manifest.treatment.model_copy(update={"worker_slots": 2})
@@ -164,7 +176,7 @@ def test_grade_c_baseline_is_rejected_with_reasons() -> None:
         update={"comparability_grade": ComparabilityGrade.C}
     )
 
-    with pytest.raises(ValueError, match="Grade C"):
+    with pytest.raises(ValueError, match="registry record declares Grade C"):
         validate_manifest_against_baseline(manifest, record)
 
 
@@ -176,6 +188,16 @@ def test_task_identity_must_have_exact_intersection_or_frozen_proof() -> None:
 
     with pytest.raises(ValueError, match="Grade C"):
         validate_manifest_against_baseline(manifest, record)
+
+
+def test_validation_accepts_frozen_task_identity_proof() -> None:
+    manifest = valid_manifest()
+    record = record_matching_manifest(manifest).model_copy(update={"task_ids": None})
+
+    report = validate_manifest_against_baseline(manifest, record)
+
+    assert report.baseline_match.grade is ComparabilityGrade.B
+    assert report.baseline_match.exact_task_intersection == manifest.benchmark.task_ids
 
 
 def test_build_manifest_binds_registry_evidence_and_writes_canonical_yaml(tmp_path: Path) -> None:
@@ -210,6 +232,35 @@ def test_failed_build_does_not_replace_existing_output(tmp_path: Path) -> None:
         build_manifest(invalid_draft, tmp_path / "records.jsonl", output_path)
 
     assert output_path.read_text(encoding="utf-8") == "preserve-me\n"
+
+
+def test_close_failure_preserves_output_and_cleans_owned_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output_path = tmp_path / "manifest.yaml"
+    output_path.write_text("preserve-me\n", encoding="utf-8")
+    real_close = validation.os.close
+    descriptors: list[int] = []
+
+    def fail_first_close(descriptor: int) -> None:
+        descriptors.append(descriptor)
+        if len(descriptors) == 1:
+            raise OSError("injected close failure")
+        real_close(descriptor)
+
+    monkeypatch.setattr(validation.os, "close", fail_first_close)
+    try:
+        with pytest.raises(OSError, match="injected close failure"):
+            validation._atomic_write_manifest(output_path, valid_manifest())
+
+        assert output_path.read_text(encoding="utf-8") == "preserve-me\n"
+        assert not list(tmp_path.glob(".manifest.yaml.*.tmp"))
+    finally:
+        if len(descriptors) == 1:
+            with suppress(OSError):
+                real_close(descriptors[0])
+        for temporary_path in tmp_path.glob(".manifest.yaml.*.tmp"):
+            temporary_path.unlink()
 
 
 def test_build_rejects_unknown_baseline_and_malformed_draft_root(tmp_path: Path) -> None:

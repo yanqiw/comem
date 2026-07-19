@@ -284,7 +284,9 @@ def test_task_identity_rules_and_declared_grade_cap() -> None:
     declared_b = matching.model_copy(update={"comparability_grade": ComparabilityGrade.B})
     assert assess_baseline(declared_b, manifest).grade is ComparabilityGrade.B
     declared_c = matching.model_copy(update={"comparability_grade": ComparabilityGrade.C})
-    assert assess_baseline(declared_c, manifest).grade is ComparabilityGrade.C
+    declared_c_match = assess_baseline(declared_c, manifest)
+    assert declared_c_match.grade is ComparabilityGrade.C
+    assert "registry record declares Grade C" in declared_c_match.reasons
 
 
 @pytest.mark.parametrize(

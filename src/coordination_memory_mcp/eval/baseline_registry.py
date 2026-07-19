@@ -423,6 +423,8 @@ def assess_baseline(record: BaselineRecord, manifest: ExperimentManifest) -> Bas
         )
 
     grade = _cap_grade(grade, record.comparability_grade)
+    if record.comparability_grade is ComparabilityGrade.C:
+        reasons.append("registry record declares Grade C")
     team_scaled = manifest.budget.mode is BudgetMode.TEAM_SCALED
     usable_for_uplift = grade is not ComparabilityGrade.C and not team_scaled
     if team_scaled:
