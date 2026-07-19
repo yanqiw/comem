@@ -249,6 +249,13 @@ class BudgetConfig(StrictModel):
     def parse_limit_kind(cls, value: object) -> object:
         return _parse_enum(value, LimitKind)
 
+    @field_validator("limit_value", "aggregate_multiplier", mode="before")
+    @classmethod
+    def parse_decimal(cls, value: object) -> object:
+        if isinstance(value, str):
+            return Decimal(value)
+        return value
+
     @model_validator(mode="after")
     def validate_limit(self) -> BudgetConfig:
         if self.basis is BudgetBasis.OBSERVED_EX_POST:
@@ -298,6 +305,13 @@ class BaselineBinding(StrictModel):
     def parse_comparison_kind(cls, value: object) -> object:
         return _parse_enum(value, ComparisonKind)
 
+    @field_validator("retrieved_at", mode="before")
+    @classmethod
+    def parse_retrieved_at(cls, value: object) -> object:
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value
+
     @field_validator("baseline_id", "source_version")
     @classmethod
     def validate_text(cls, value: str) -> str:
@@ -315,6 +329,14 @@ class ExperimentInputs(StrictModel):
     schema_version: Literal[1] = 1
     cohort: CohortKind
     created_at: datetime
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def parse_created_at(cls, value: object) -> object:
+        if isinstance(value, str):
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return value
+
     agent: AgentConfig
     benchmark: BenchmarkRef
     runner: RunnerConfig
