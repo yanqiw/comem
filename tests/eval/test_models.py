@@ -111,6 +111,12 @@ def test_manifest_is_frozen_strict_and_canonicalizes_sets() -> None:
         )
 
 
+def test_models_reject_numeric_strings() -> None:
+    benchmark = valid_manifest().benchmark
+    with pytest.raises(ValidationError):
+        BenchmarkRef.model_validate({**benchmark.model_dump(), "task_count": "2"})
+
+
 def test_manifest_rejects_duplicate_tasks_and_wrong_trial_count() -> None:
     manifest = valid_manifest()
     benchmark = manifest.benchmark.model_copy(

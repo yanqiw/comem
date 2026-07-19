@@ -71,7 +71,7 @@ class ComparisonKind(StrEnum):
 class StrictModel(BaseModel):
     """Base model which disallows unknown fields and mutation."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
 def _strip_nonblank(value: str) -> str:
