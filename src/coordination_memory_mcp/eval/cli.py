@@ -133,6 +133,9 @@ def run(args: argparse.Namespace) -> int:
     handler: Handler | None = getattr(args, "eval_handler", None)
     if handler is None:
         raise ValueError("missing eval command handler")
-    payload: dict[str, Any] = handler(args)
+    try:
+        payload: dict[str, Any] = handler(args)
+    except OSError as exc:
+        raise ValueError(f"eval command could not access local path: {exc}") from exc
     print(json.dumps(payload, sort_keys=True, ensure_ascii=False))
     return 0
