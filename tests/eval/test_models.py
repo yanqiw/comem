@@ -11,6 +11,7 @@ from coordination_memory_mcp.eval.models import (
     AgentProduct,
     BaselineBinding,
     BaselineDataKind,
+    BaselineMatch,
     BaselineRecord,
     BenchmarkName,
     BenchmarkRef,
@@ -28,6 +29,7 @@ from coordination_memory_mcp.eval.models import (
     ResourcePolicy,
     RunnerConfig,
     RunnerName,
+    TokenUsage,
     TreatmentConfig,
     TrialResult,
     TrialStatus,
@@ -249,6 +251,135 @@ def test_baseline_pass_at_1_is_bounded() -> None:
     with pytest.raises(ValidationError, match="less than or equal to 1"):
         BaselineRecord.model_validate(
             {**valid_baseline_record().model_dump(), "pass_at_1": 1.01}
+        )
+
+
+def test_baseline_task_scores_reject_duplicate_keys_after_normalization() -> None:
+    serialized = valid_baseline_record().model_dump()
+    serialized.update(
+        {
+            "data_kind": "task_level",
+            "task_scores": {"task-a": 1.0, " task-a": 0.0, "task-b": 1.0},
+        }
+    )
+
+    with pytest.raises(ValidationError, match="task_scores keys must be unique"):
+        BaselineRecord.model_validate(serialized)
+
+
+def test_new_models_accept_serialized_enums_and_collections() -> None:
+    baseline = valid_baseline_record().model_dump()
+    baseline.update(
+        {
+            "agent": "codex",
+            "benchmark": "deepswe",
+            "runner": "pier",
+            "budget_basis": "observed_ex_post",
+            "limit_kind": "none",
+            "comparability_grade": "A",
+            "data_kind": "task_level",
+            "task_ids": ["task-b", "task-a"],
+            "task_scores": {"task-a": 1.0, "task-b": 0.0},
+        }
+    )
+    record = BaselineRecord.model_validate(baseline)
+    match = BaselineMatch.model_validate(
+        {
+            "baseline_id": record.baseline_id,
+            "grade": "A",
+            "usable_for_uplift": True,
+            "comparison_kind": "paired_task_level",
+            "exact_task_intersection": ["task-b", "task-a"],
+            "reasons": ["same tasks"],
+            "permitted_conclusion": "paired comparison",
+        }
+    )
+    assert record.task_ids == ("task-a", "task-b")
+    assert match.exact_task_intersection == ("task-a", "task-b")
+
+
+def test_trial_result_accepts_serialized_enums() -> None:
+    trial = TrialResult.model_validate(
+        {
+            **valid_trial_result_fields(),
+            "benchmark": "deepswe",
+            "agent": "codex",
+            "profile": "budget_matched",
+            "status": "completed",
+            "official_reward": 1.0,
+            "failure_category": "solution_incorrect",
+            "completed_at": datetime(2026, 7, 19, 1, tzinfo=UTC),
+        }
+    )
+    assert trial.status is TrialStatus.COMPLETED
+
+
+def test_nonfinal_trial_excludes_final_result_fields() -> None:
+    with pytest.raises(ValidationError, match="non-final states"):
+        TrialResult(
+            **{**valid_trial_result_fields(), "artifact_sha256": SHA_C},
+            status=TrialStatus.RUNNING,
+            official_reward=None,
+            failure_category=None,
+            completed_at=None,
+        )
+
+
+def test_trial_rejects_invalid_reward_field_and_artifact_path() -> None:
+    with pytest.raises(ValidationError, match="official reward-field values"):
+        TrialResult(
+            **{
+                **valid_trial_result_fields(),
+                "official_reward_fields": {"resolved": 1.1},
+            },
+            status=TrialStatus.COMPLETED,
+            official_reward=1.0,
+            failure_category=None,
+            completed_at=datetime(2026, 7, 19, 1, tzinfo=UTC),
+        )
+    with pytest.raises(ValidationError, match="artifact_root"):
+        TrialResult(
+            **{**valid_trial_result_fields(), "artifact_root": "artifacts/../escape"},
+            status=TrialStatus.COMPLETED,
+            official_reward=1.0,
+            failure_category=None,
+            completed_at=datetime(2026, 7, 19, 1, tzinfo=UTC),
+        )
+
+
+def test_token_and_coordination_reject_numerators_above_denominators() -> None:
+    with pytest.raises(ValidationError, match="cached input tokens"):
+        TokenUsage(
+            input_tokens=5,
+            cached_input_tokens=6,
+            output_tokens=2,
+            total_tokens=7,
+        )
+    with pytest.raises(ValidationError, match="accepted handoffs"):
+        CoordinationMetrics(
+            schema_version=1,
+            available_worker_slots=1,
+            activated_worker_slots=1,
+            handoffs_total=1,
+            accepted_handoffs=2,
+            worker_commits_total=1,
+            worker_commits_in_final=1,
+            tagged_coordination_tokens=1,
+            all_agent_tokens=1,
+            integrator_wait_seconds=1.0,
+            team_wall_seconds=1.0,
+            needs_fix_decisions=0,
+            reviewed_handoffs=0,
+            critical_path_seconds=1.0,
+            agent_compute_seconds=1.0,
+            claim_latency_seconds=[],
+            assignment_count=0,
+            heartbeat_gap_count=0,
+            stale_lease_count=0,
+            merge_conflict_count=0,
+            overlapping_worker_paths=[],
+            rejection_reasons=[],
+            used_worker_evidence=False,
         )
 
 

@@ -480,6 +480,8 @@ class BaselineRecord(StrictModel):
         validated: dict[str, float] = {}
         for task_id, score in value.items():
             task_key = _strip_nonblank(task_id)
+            if task_key in validated:
+                raise ValueError("task_scores keys must be unique after normalization")
             if not isfinite(score) or not 0 <= score <= 1:
                 raise ValueError("task_scores values must be finite and in [0, 1]")
             validated[task_key] = score
