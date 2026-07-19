@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,53 @@ def test_sync_snapshot_rejects_mutation_of_existing_version(tmp_path: Path) -> N
 
     with pytest.raises(ValueError, match=r"immutable snapshot 1\.1 already exists"):
         sync_snapshot(changed_path, tmp_path / "registry")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("record_count", 99),
+        ("source_version", "unexpected-version"),
+        ("retrieved_at", "2026-07-20T00:00:00Z"),
+    ],
+)
+def test_sync_snapshot_rejects_tampered_existing_metadata_without_mutation(
+    tmp_path: Path, field: str, value: object
+) -> None:
+    from coordination_memory_mcp.eval.baseline_registry import sync_snapshot
+
+    input_path = write_baseline_jsonl(tmp_path, [valid_baseline_record()])
+    records_path = sync_snapshot(input_path, tmp_path / "registry")
+    metadata_path = records_path.with_name("snapshot.json")
+    original_records = records_path.read_bytes()
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    metadata[field] = value
+    tampered_metadata = json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    metadata_path.write_bytes(tampered_metadata)
+
+    with pytest.raises(ValueError, match=r"immutable snapshot 1\.1 already exists"):
+        sync_snapshot(input_path, tmp_path / "registry")
+
+    assert records_path.read_bytes() == original_records
+    assert metadata_path.read_bytes() == tampered_metadata
+
+
+def test_sync_snapshot_fails_safely_when_another_writer_holds_version_claim(
+    tmp_path: Path,
+) -> None:
+    from coordination_memory_mcp.eval.baseline_registry import sync_snapshot
+
+    registry_root = tmp_path / "registry"
+    claim_dir = registry_root / ".1.1.sync-lock"
+    claim_dir.mkdir(parents=True)
+    owner_path = claim_dir / "owner"
+    owner_path.write_text("other-writer", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="synchronization is already in progress"):
+        sync_snapshot(write_baseline_jsonl(tmp_path, [valid_baseline_record()]), registry_root)
+
+    assert not (registry_root / "1.1").exists()
+    assert owner_path.read_text(encoding="utf-8") == "other-writer"
 
 
 @pytest.mark.parametrize(

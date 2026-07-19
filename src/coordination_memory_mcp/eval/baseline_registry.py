@@ -6,7 +6,10 @@ import hashlib
 import json
 import os
 import tempfile
+import uuid
 from collections.abc import Sequence
+from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
@@ -36,6 +39,15 @@ GRADE_RANK = {
 }
 
 T = TypeVar("T")
+
+
+@dataclass(frozen=True)
+class _SyncClaim:
+    """An exclusively owned, per-version synchronization claim."""
+
+    path: Path
+    owner_path: Path
+    token: str
 
 
 def _cap_grade(computed: ComparabilityGrade, declared: ComparabilityGrade) -> ComparabilityGrade:
@@ -136,6 +148,42 @@ def _validate_source_version(source_version: str) -> None:
         raise ValueError("moving baseline version 'latest' is forbidden")
 
 
+def _acquire_sync_claim(registry_root: Path, source_version: str) -> _SyncClaim:
+    """Atomically reserve a version so cooperating writers cannot race its creation."""
+    registry_root.mkdir(parents=True, exist_ok=True)
+    claim_path = registry_root / f".{source_version}.sync-lock"
+    try:
+        claim_path.mkdir()
+    except FileExistsError as exc:
+        raise ValueError(
+            f"baseline snapshot {source_version} synchronization is already in progress"
+        ) from exc
+
+    token = uuid.uuid4().hex
+    owner_path = claim_path / "owner"
+    try:
+        owner_path.write_text(token, encoding="utf-8")
+    except OSError as exc:
+        with suppress(OSError):
+            claim_path.rmdir()
+        raise ValueError(
+            f"cannot establish synchronization claim for baseline snapshot {source_version}: {exc}"
+        ) from exc
+    return _SyncClaim(path=claim_path, owner_path=owner_path, token=token)
+
+
+def _release_sync_claim(claim: _SyncClaim) -> None:
+    """Remove a claim only after confirming this process still owns it."""
+    try:
+        if claim.owner_path.read_text(encoding="utf-8") != claim.token:
+            return
+        claim.owner_path.unlink()
+        claim.path.rmdir()
+    except OSError:
+        # A stale claim is safer than deleting another writer's claim.
+        return
+
+
 def _write_or_verify_snapshot(
     *,
     version_dir: Path,
@@ -158,6 +206,9 @@ def _write_or_verify_snapshot(
         if (
             stored_records != rendered_records
             or stored_snapshot.records_sha256 != _sha256(rendered_records)
+            or stored_snapshot.record_count != snapshot.record_count
+            or stored_snapshot.source_version != snapshot.source_version
+            or stored_snapshot.retrieved_at != snapshot.retrieved_at
         ):
             raise ValueError(
                 "immutable snapshot "
@@ -175,15 +226,10 @@ def _write_or_verify_snapshot(
         temporary_metadata.write_bytes(_render_snapshot(snapshot))
         try:
             os.replace(temporary_dir, version_dir)
-        except FileExistsError:
-            # A concurrent writer won the race; verify its immutable snapshot.
-            _write_or_verify_snapshot(
-                version_dir=version_dir,
-                records_path=records_path,
-                metadata_path=metadata_path,
-                rendered_records=rendered_records,
-                snapshot=snapshot,
-            )
+        except OSError as exc:
+            raise ValueError(
+                f"cannot create immutable snapshot {snapshot.source_version}: {exc}"
+            ) from exc
     finally:
         if temporary_dir.exists():
             for child in temporary_dir.iterdir():
@@ -214,13 +260,17 @@ def sync_snapshot(input_path: str | Path, registry_root: str | Path) -> Path:
     )
     version_dir = Path(registry_root) / source_version
     records_path = version_dir / "records.jsonl"
-    _write_or_verify_snapshot(
-        version_dir=version_dir,
-        records_path=records_path,
-        metadata_path=version_dir / "snapshot.json",
-        rendered_records=rendered_records,
-        snapshot=snapshot,
-    )
+    claim = _acquire_sync_claim(Path(registry_root), source_version)
+    try:
+        _write_or_verify_snapshot(
+            version_dir=version_dir,
+            records_path=records_path,
+            metadata_path=version_dir / "snapshot.json",
+            rendered_records=rendered_records,
+            snapshot=snapshot,
+        )
+    finally:
+        _release_sync_claim(claim)
     return records_path
 
 
