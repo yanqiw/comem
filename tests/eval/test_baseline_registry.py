@@ -91,6 +91,7 @@ def test_sync_snapshot_rejects_mutation_of_existing_version(tmp_path: Path) -> N
         ("record_count", 99),
         ("source_version", "unexpected-version"),
         ("retrieved_at", "2026-07-20T00:00:00Z"),
+        ("records_sha256", "f" * 64),
     ],
 )
 def test_sync_snapshot_rejects_tampered_existing_metadata_without_mutation(
@@ -112,6 +113,21 @@ def test_sync_snapshot_rejects_tampered_existing_metadata_without_mutation(
 
     assert records_path.read_bytes() == original_records
     assert metadata_path.read_bytes() == tampered_metadata
+
+
+def test_sync_snapshot_accepts_formatting_only_reimport(tmp_path: Path) -> None:
+    from coordination_memory_mcp.eval.baseline_registry import sync_snapshot
+
+    record = valid_baseline_record()
+    original = write_baseline_jsonl(tmp_path, [record])
+    records_path = sync_snapshot(original, tmp_path / "registry")
+    reformatted = tmp_path / "reformatted.jsonl"
+    reformatted.write_text(
+        json.dumps(record.model_dump(mode="json"), indent=2).replace("\n", " ") + "\n",
+        encoding="utf-8",
+    )
+
+    assert sync_snapshot(reformatted, tmp_path / "registry") == records_path
 
 
 def test_sync_snapshot_fails_safely_when_another_writer_holds_version_claim(

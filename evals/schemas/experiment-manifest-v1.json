@@ -147,17 +147,9 @@
       "additionalProperties": false,
       "properties": {
         "aggregate_multiplier": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0.0,
-              "type": "number"
-            },
-            {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-              "type": "string"
-            }
-          ],
-          "title": "Aggregate Multiplier"
+          "pattern": "^(?:[1-9][0-9]*|0\\.[0-9]*[1-9]|[1-9][0-9]*\\.[0-9]*[1-9])$",
+          "title": "Aggregate Multiplier",
+          "type": "string"
         },
         "basis": {
           "$ref": "#/$defs/BudgetBasis"
@@ -168,10 +160,7 @@
         "limit_value": {
           "anyOf": [
             {
-              "type": "number"
-            },
-            {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "pattern": "^(?:[1-9][0-9]*|0\\.[0-9]*[1-9]|[1-9][0-9]*\\.[0-9]*[1-9])$",
               "type": "string"
             },
             {

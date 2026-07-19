@@ -2,17 +2,33 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from decimal import Decimal
+import re
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from math import isfinite
 from pathlib import PurePosixPath
+from types import MappingProxyType
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    WithJsonSchema,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 GitCommit = Annotated[str, Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")]
+_POSITIVE_DECIMAL_PATTERN = (
+    r"^(?:[1-9][0-9]*|0\.[0-9]*[1-9]|[1-9][0-9]*\.[0-9]*[1-9])$"
+)
 
 
 class AgentProduct(StrEnum):
@@ -133,6 +149,48 @@ def _parse_collection(value: object) -> object:
     return value
 
 
+def _decimal_wire(value: Decimal) -> str:
+    normalized = value.normalize()
+    rendered = format(normalized, "f")
+    return "0" if normalized == 0 else rendered
+
+
+def _parse_canonical_decimal(value: object) -> Decimal:
+    if isinstance(value, Decimal):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = Decimal(value)
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError("value must be a valid decimal string") from exc
+        if parsed.is_finite() and value != _decimal_wire(parsed):
+            raise ValueError("value must use the canonical decimal string format")
+    else:
+        raise ValueError("value must use the canonical decimal string format")
+    if not parsed.is_finite():
+        raise ValueError("value must be a finite valid decimal string")
+    return parsed.normalize()
+
+
+CanonicalDecimal = Annotated[
+    Decimal,
+    BeforeValidator(_parse_canonical_decimal),
+    PlainSerializer(_decimal_wire, return_type=str, when_used="json"),
+    WithJsonSchema({"type": "string", "pattern": _POSITIVE_DECIMAL_PATTERN}),
+]
+
+
+def _parse_datetime(value: object, field_name: str) -> object:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field_name} must be an ISO-8601 timestamp") from exc
+    if isinstance(value, datetime):
+        return _timezone_aware(value, field_name).astimezone(UTC)
+    return value
+
+
 class AgentConfig(StrictModel):
     product: AgentProduct
     agent_version: str
@@ -224,15 +282,26 @@ class ResourcePolicy(StrictModel):
     @field_validator("network_allowlist")
     @classmethod
     def validate_network_allowlist(cls, values: tuple[str, ...]) -> tuple[str, ...]:
-        return _canonicalize_entries(values, "network_allowlist")
+        entries = tuple(_strip_nonblank(value).casefold() for value in values)
+        if len(set(entries)) != len(entries):
+            raise ValueError(
+                "network_allowlist must be unique after case-insensitive normalization"
+            )
+        return tuple(sorted(entries))
+
+    @model_validator(mode="after")
+    def validate_network_policy(self) -> ResourcePolicy:
+        if self.network_policy is NetworkPolicy.DENIED and self.network_allowlist:
+            raise ValueError("denied network policy requires an empty network_allowlist")
+        return self
 
 
 class BudgetConfig(StrictModel):
     mode: BudgetMode
     basis: BudgetBasis
     limit_kind: LimitKind
-    limit_value: Decimal | None
-    aggregate_multiplier: Decimal = Field(gt=0)
+    limit_value: CanonicalDecimal | None
+    aggregate_multiplier: CanonicalDecimal = Field(gt=0)
 
     @field_validator("mode", mode="before")
     @classmethod
@@ -248,13 +317,6 @@ class BudgetConfig(StrictModel):
     @classmethod
     def parse_limit_kind(cls, value: object) -> object:
         return _parse_enum(value, LimitKind)
-
-    @field_validator("limit_value", "aggregate_multiplier", mode="before")
-    @classmethod
-    def parse_decimal(cls, value: object) -> object:
-        if isinstance(value, str):
-            return Decimal(value)
-        return value
 
     @model_validator(mode="after")
     def validate_limit(self) -> BudgetConfig:
@@ -308,9 +370,7 @@ class BaselineBinding(StrictModel):
     @field_validator("retrieved_at", mode="before")
     @classmethod
     def parse_retrieved_at(cls, value: object) -> object:
-        if isinstance(value, str):
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value
+        return _parse_datetime(value, "retrieved_at")
 
     @field_validator("baseline_id", "source_version")
     @classmethod
@@ -320,9 +380,7 @@ class BaselineBinding(StrictModel):
     @field_validator("retrieved_at")
     @classmethod
     def validate_retrieved_at(cls, value: datetime) -> datetime:
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("retrieved_at must be timezone-aware")
-        return value
+        return _timezone_aware(value, "retrieved_at").astimezone(UTC)
 
 
 class ExperimentInputs(StrictModel):
@@ -333,9 +391,7 @@ class ExperimentInputs(StrictModel):
     @field_validator("created_at", mode="before")
     @classmethod
     def parse_created_at(cls, value: object) -> object:
-        if isinstance(value, str):
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value
+        return _parse_datetime(value, "created_at")
 
     agent: AgentConfig
     benchmark: BenchmarkRef
@@ -355,9 +411,7 @@ class ExperimentInputs(StrictModel):
     @field_validator("created_at")
     @classmethod
     def validate_created_at(cls, value: datetime) -> datetime:
-        if value.tzinfo is None or value.utcoffset() is None:
-            raise ValueError("created_at must be timezone-aware")
-        return value
+        return _timezone_aware(value, "created_at").astimezone(UTC)
 
     @model_validator(mode="after")
     def validate_trials(self) -> ExperimentInputs:
@@ -416,7 +470,7 @@ class BaselineRecord(StrictModel):
     resource_policy_sha256: Sha256 | None
     budget_basis: BudgetBasis | None
     limit_kind: LimitKind | None
-    limit_value: Decimal | None
+    limit_value: CanonicalDecimal | None
     pass_at_1: float = Field(ge=0, le=1)
     tokens_per_task: float | None = Field(default=None, ge=0)
     cost_per_task: float | None = Field(default=None, ge=0)
@@ -425,21 +479,12 @@ class BaselineRecord(StrictModel):
     source_sha256: Sha256
     comparability_grade: ComparabilityGrade
     data_kind: BaselineDataKind
-    task_scores: dict[str, float] | None
+    task_scores: Mapping[str, float] | None
 
     @field_validator("retrieved_at", mode="before")
     @classmethod
     def parse_retrieved_at(cls, value: object) -> object:
-        if isinstance(value, str):
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value
-
-    @field_validator("limit_value", mode="before")
-    @classmethod
-    def parse_limit_value(cls, value: object) -> object:
-        if isinstance(value, str):
-            return Decimal(value)
-        return value
+        return _parse_datetime(value, "retrieved_at")
 
     @field_validator("agent", mode="before")
     @classmethod
@@ -501,7 +546,7 @@ class BaselineRecord(StrictModel):
     @field_validator("retrieved_at")
     @classmethod
     def validate_retrieved_at(cls, value: datetime) -> datetime:
-        return _timezone_aware(value, "retrieved_at")
+        return _timezone_aware(value, "retrieved_at").astimezone(UTC)
 
     @field_validator("task_ids")
     @classmethod
@@ -510,7 +555,9 @@ class BaselineRecord(StrictModel):
 
     @field_validator("task_scores")
     @classmethod
-    def validate_task_scores(cls, value: dict[str, float] | None) -> dict[str, float] | None:
+    def validate_task_scores(
+        cls, value: Mapping[str, float] | None
+    ) -> Mapping[str, float] | None:
         if value is None:
             return None
         validated: dict[str, float] = {}
@@ -521,7 +568,13 @@ class BaselineRecord(StrictModel):
             if not isfinite(score) or not 0 <= score <= 1:
                 raise ValueError("task_scores values must be finite and in [0, 1]")
             validated[task_key] = score
-        return validated
+        return MappingProxyType(validated)
+
+    @field_serializer("task_scores")
+    def serialize_task_scores(
+        self, value: Mapping[str, float] | None
+    ) -> dict[str, float] | None:
+        return None if value is None else dict(value)
 
     @model_validator(mode="after")
     def validate_baseline(self) -> BaselineRecord:
@@ -563,9 +616,7 @@ class BaselineSnapshot(StrictModel):
     @field_validator("retrieved_at", mode="before")
     @classmethod
     def parse_retrieved_at(cls, value: object) -> object:
-        if isinstance(value, str):
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return value
+        return _parse_datetime(value, "retrieved_at")
 
     @field_validator("source_version")
     @classmethod
@@ -575,7 +626,7 @@ class BaselineSnapshot(StrictModel):
     @field_validator("retrieved_at")
     @classmethod
     def validate_retrieved_at(cls, value: datetime) -> datetime:
-        return _timezone_aware(value, "retrieved_at")
+        return _timezone_aware(value, "retrieved_at").astimezone(UTC)
 
 
 class BaselineMatch(StrictModel):
@@ -743,7 +794,7 @@ class TrialResult(StrictModel):
     attempt_no: int = Field(ge=1)
     status: TrialStatus
     official_reward: float | None = Field(default=None, ge=0, le=1)
-    official_reward_fields: dict[str, float]
+    official_reward_fields: Mapping[str, float]
     failure_category: FailureCategory | None
     started_at: datetime | None
     completed_at: datetime | None
@@ -787,21 +838,34 @@ class TrialResult(StrictModel):
     def validate_task_id(cls, value: str) -> str:
         return _strip_nonblank(value)
 
+    @field_validator("started_at", "completed_at", mode="before")
+    @classmethod
+    def parse_timestamps(cls, value: object) -> object:
+        return _parse_datetime(value, "timestamp")
+
     @field_validator("started_at", "completed_at")
     @classmethod
     def validate_timestamps(cls, value: datetime | None) -> datetime | None:
-        return None if value is None else _timezone_aware(value, "timestamp")
+        return None if value is None else _timezone_aware(value, "timestamp").astimezone(UTC)
 
     @field_validator("official_reward_fields")
     @classmethod
-    def validate_reward_fields(cls, value: dict[str, float]) -> dict[str, float]:
+    def validate_reward_fields(cls, value: Mapping[str, float]) -> Mapping[str, float]:
         validated: dict[str, float] = {}
         for field_name, reward in value.items():
             name = _strip_nonblank(field_name)
+            if name in validated:
+                raise ValueError(
+                    "official_reward_fields keys must be unique after normalization"
+                )
             if not isfinite(reward) or not 0 <= reward <= 1:
                 raise ValueError("official reward-field values must be finite and in [0, 1]")
             validated[name] = reward
-        return validated
+        return MappingProxyType(validated)
+
+    @field_serializer("official_reward_fields")
+    def serialize_reward_fields(self, value: Mapping[str, float]) -> dict[str, float]:
+        return dict(value)
 
     @field_validator("artifact_root")
     @classmethod
@@ -809,10 +873,14 @@ class TrialResult(StrictModel):
         if value is None:
             return None
         root = _strip_nonblank(value)
+        if "\\" in root or re.match(r"^[A-Za-z]:", root):
+            raise ValueError("artifact_root must use relative POSIX syntax")
         path = PurePosixPath(root)
-        if path.is_absolute() or ".." in path.parts:
-            raise ValueError("artifact_root must be a relative POSIX path without '..'")
-        return root
+        if path.is_absolute() or ".." in path.parts or path == PurePosixPath("."):
+            raise ValueError(
+                "artifact_root must be a non-dot relative POSIX path without '..'"
+            )
+        return path.as_posix()
 
     @model_validator(mode="after")
     def validate_trial(self) -> TrialResult:
