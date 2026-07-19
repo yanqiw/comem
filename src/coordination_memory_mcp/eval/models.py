@@ -613,6 +613,26 @@ class BaselineMatch(StrictModel):
         return _canonicalize_entries(value, "entries")
 
 
+class ValidationReport(StrictModel):
+    """Result of validating a fully pinned experiment manifest."""
+
+    schema_version: Literal[1] = 1
+    experiment_id: Sha256
+    baseline_match: BaselineMatch
+    task_count: int = Field(gt=0)
+    warnings: tuple[str, ...]
+
+    @field_validator("warnings", mode="before")
+    @classmethod
+    def parse_warnings(cls, value: object) -> object:
+        return _parse_collection(value)
+
+    @field_validator("warnings")
+    @classmethod
+    def validate_warnings(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _canonicalize_entries(value, "warnings")
+
+
 class TokenUsage(StrictModel):
     input_tokens: int = Field(ge=0)
     cached_input_tokens: int = Field(ge=0)
