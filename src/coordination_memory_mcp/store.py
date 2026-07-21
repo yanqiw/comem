@@ -5,7 +5,7 @@ import sqlite3
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypeAlias, get_args
 from urllib.parse import quote
 
 from coordination_memory_mcp.human_attention import (
@@ -17,7 +17,7 @@ from coordination_memory_mcp.human_attention import (
     normalize_human_brief,
 )
 
-ASSIGNMENT_STATUSES = {
+AssignmentStatus: TypeAlias = Literal[
     "proposed",
     "ready",
     "claimed",
@@ -31,7 +31,21 @@ ASSIGNMENT_STATUSES = {
     "rejected",
     "cancelled",
     "superseded",
-}
+]
+
+ASSIGNMENT_STATUSES: set[str] = set(get_args(AssignmentStatus))
+
+DEFAULT_COMPACT_BOARD_STATUSES: tuple[AssignmentStatus, ...] = (
+    "proposed",
+    "ready",
+    "claimed",
+    "running",
+    "awaiting_human",
+    "awaiting_approval",
+    "awaiting_review",
+    "needs_fix",
+    "blocked",
+)
 RUN_STATUSES = {
     "claimed",
     "running",
@@ -1641,6 +1655,54 @@ class CoordinationMemory:
             "assignment": self._assignment_from_row(row),
             "runs": [self._run_from_row(run) for run in runs],
             "events": [self._event_from_row(event) for event in events],
+        }
+
+    def get_team_board_compact(
+        self,
+        team_id: str,
+        status: AssignmentStatus | None = None,
+    ) -> dict[str, Any]:
+        self._get_team(team_id)
+        if status is not None and (
+            not isinstance(status, str) or status not in ASSIGNMENT_STATUSES
+        ):
+            valid = ", ".join(sorted(ASSIGNMENT_STATUSES))
+            raise ValidationError(
+                f"invalid assignment status {status!r}; expected one exact status from: {valid}"
+            )
+
+        if status is None:
+            placeholders = ", ".join("?" for _ in DEFAULT_COMPACT_BOARD_STATUSES)
+            query = f"""
+                select assignment_id, title, status
+                from assignments
+                where team_id = ?
+                  and status in ({placeholders})
+                order by priority desc, created_at, assignment_id
+            """
+            parameters: tuple[Any, ...] = (team_id, *DEFAULT_COMPACT_BOARD_STATUSES)
+        else:
+            query = """
+                select assignment_id, title, status
+                from assignments
+                where team_id = ?
+                  and status = ?
+                order by priority desc, created_at, assignment_id
+            """
+            parameters = (team_id, status)
+
+        with self._connect() as conn:
+            rows = conn.execute(query, parameters).fetchall()
+        return {
+            "team_id": team_id,
+            "assignments": [
+                {
+                    "assignment_id": row["assignment_id"],
+                    "title": row["title"],
+                    "status": row["status"],
+                }
+                for row in rows
+            ],
         }
 
     def get_team_board(self, team_id: str) -> dict[str, Any]:

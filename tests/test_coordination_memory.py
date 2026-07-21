@@ -4,12 +4,14 @@ import json
 import sqlite3
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from coordination_memory_mcp.store import (
+    ASSIGNMENT_STATUSES,
     AuthorizationError,
     CoordinationMemory,
     LeaseConflictError,
@@ -20,6 +22,54 @@ from coordination_memory_mcp.store import (
 
 def open_memory(tmp_path: Path) -> CoordinationMemory:
     return CoordinationMemory(tmp_path / "coordination.sqlite3")
+
+
+DEFAULT_COMPACT_STATUSES = {
+    "proposed",
+    "ready",
+    "claimed",
+    "running",
+    "awaiting_human",
+    "awaiting_approval",
+    "awaiting_review",
+    "needs_fix",
+    "blocked",
+}
+
+
+def seed_assignment_status(
+    memory: CoordinationMemory,
+    *,
+    assignment_id: str,
+    status: str,
+    priority: int = 0,
+    created_at: str | None = None,
+) -> None:
+    memory.create_assignment(
+        assignment_id=assignment_id,
+        title=f"Title for {assignment_id}",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        allowed_paths=["src/**"],
+        acceptance_criteria=["tests pass"],
+        metadata={"context": "large detail that must not appear on the board"},
+    )
+    with sqlite3.connect(memory.db_path) as conn:
+        if created_at is None:
+            conn.execute(
+                "update assignments set status = ?, priority = ? where assignment_id = ?",
+                (status, priority, assignment_id),
+            )
+        else:
+            conn.execute(
+                """
+                update assignments
+                set status = ?, priority = ?, created_at = ?
+                where assignment_id = ?
+                """,
+                (status, priority, created_at, assignment_id),
+            )
 
 
 def test_new_store_initializes_workspace_team_actor_tables(tmp_path: Path) -> None:
@@ -446,6 +496,101 @@ def test_two_teams_do_not_share_default_board_state(tmp_path: Path) -> None:
     assert [
         item["assignment_id"] for item in memory.get_team_board("team-b")["lanes"]["ready"]
     ] == ["b-task"]
+
+
+def test_compact_team_board_default_excludes_historical_terminal_statuses(
+    tmp_path: Path,
+) -> None:
+    memory = open_memory(tmp_path)
+    for status in sorted(ASSIGNMENT_STATUSES):
+        seed_assignment_status(
+            memory,
+            assignment_id=f"task-{status}",
+            status=status,
+        )
+
+    result = memory.get_team_board_compact("default")
+
+    assert result["team_id"] == "default"
+    assert {item["status"] for item in result["assignments"]} == DEFAULT_COMPACT_STATUSES
+    assert all(
+        set(item) == {"assignment_id", "title", "status"} for item in result["assignments"]
+    )
+
+
+@pytest.mark.parametrize("status", sorted(ASSIGNMENT_STATUSES))
+def test_compact_team_board_filters_one_exact_status(tmp_path: Path, status: str) -> None:
+    memory = open_memory(tmp_path)
+    for candidate in sorted(ASSIGNMENT_STATUSES):
+        seed_assignment_status(
+            memory,
+            assignment_id=f"task-{candidate}",
+            status=candidate,
+        )
+
+    result = memory.get_team_board_compact("default", status=status)  # type: ignore[arg-type]
+
+    assert result == {
+        "team_id": "default",
+        "assignments": [
+            {
+                "assignment_id": f"task-{status}",
+                "title": f"Title for task-{status}",
+                "status": status,
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize("status", ["unknown", "ready,running", ["ready"]])
+def test_compact_team_board_rejects_invalid_or_multi_status_values(
+    tmp_path: Path,
+    status: Any,
+) -> None:
+    memory = open_memory(tmp_path)
+
+    with pytest.raises(ValidationError, match="expected one exact status"):
+        memory.get_team_board_compact("default", status=status)
+
+
+def test_compact_team_board_rejects_unknown_team(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+
+    with pytest.raises(ValidationError, match="team not found: missing"):
+        memory.get_team_board_compact("missing")
+
+
+def test_compact_team_board_preserves_board_ordering(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    seed_assignment_status(
+        memory,
+        assignment_id="low-old",
+        status="ready",
+        priority=0,
+        created_at="2026-01-01T00:00:00+00:00",
+    )
+    seed_assignment_status(
+        memory,
+        assignment_id="low-new",
+        status="ready",
+        priority=0,
+        created_at="2026-01-02T00:00:00+00:00",
+    )
+    seed_assignment_status(
+        memory,
+        assignment_id="high-new",
+        status="ready",
+        priority=10,
+        created_at="2026-01-03T00:00:00+00:00",
+    )
+
+    result = memory.get_team_board_compact("default", status="ready")
+
+    assert [item["assignment_id"] for item in result["assignments"]] == [
+        "high-new",
+        "low-old",
+        "low-new",
+    ]
 
 
 def test_claim_assignment_creates_active_run(tmp_path: Path) -> None:
