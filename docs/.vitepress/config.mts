@@ -4,6 +4,7 @@ export default defineConfig({
   title: 'Coordination Memory',
   description: 'Local-first coordination memory for multi-agent work.',
   base: '/comem/',
+  srcExclude: ['follow-ups/**'],
   cleanUrls: true,
   lastUpdated: true,
   head: [

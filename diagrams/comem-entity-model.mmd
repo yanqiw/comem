@@ -1,0 +1,45 @@
+graph LR
+    subgraph SCOPE["组织范围"]
+        direction TB
+        WS["Workspace<br/>工作空间"] -->|"1:N"| TEAM["Team<br/>Agent 团队"]
+        ACTOR["Actor<br/>agent / integrator / human"] -->|"拥有或参与"| TEAM
+    end
+
+    subgraph EXEC["执行事实"]
+        direction TB
+        ASSIGN["Assignment<br/>任务与租约"] -->|"1:N 执行尝试"| RUN["Run<br/>一次执行会话"]
+        RUN -->|"1:N append-only"| EVENT["Event<br/>唯一时间线"]
+    end
+
+    subgraph GOV["验收治理"]
+        direction TB
+        CONTRACT["Acceptance Contract<br/>目标级验收合同"] -->|"1:N"| INV["Invariant<br/>不可变验收条件"]
+        INV -->|"1:N"| VERIFY["Verification<br/>passed / failed / error"]
+        CONTRACT -->|"1:N"| DEV["Deviation<br/>偏差与 blocker"]
+    end
+
+    subgraph VIEW["读取投影，不是独立事实表"]
+        direction TB
+        BRIEF["Human Resume Brief<br/>每个 Run 最新一份"]
+        ATTN["Attention<br/>每个 Run + dedupe key 最新一项"]
+        BOARD["Assignment / Governance Board<br/>队列与异常视图"]
+        ACCEPTED["Accepted Projection<br/>可导出事实"]
+    end
+
+    TEAM -->|"1:N"| ASSIGN
+    ACTOR -->|"创建 / claim / review"| ASSIGN
+    ACTOR -->|"写入"| EVENT
+    ASSIGN -. "可绑定" .-> CONTRACT
+    RUN -. "可提供证据" .-> VERIFY
+    EVENT -. "读取时投影" .-> BRIEF
+    EVENT -. "读取时投影" .-> ATTN
+    ASSIGN -. "状态映射" .-> BOARD
+    CONTRACT -. "状态 + blocker" .-> BOARD
+    EVENT -. "Integrator accepted" .-> ACCEPTED
+
+    classDef entity fill:#e8f1ff,stroke:#3b82f6,color:#102a43;
+    classDef ledger fill:#fff4df,stroke:#d97706,color:#4a2b00;
+    classDef projection fill:#eaf8ef,stroke:#2f855a,color:#163b28,stroke-dasharray: 5 3;
+    class WS,TEAM,ACTOR,ASSIGN,RUN,CONTRACT,INV,VERIFY,DEV entity;
+    class EVENT ledger;
+    class BRIEF,ATTN,BOARD,ACCEPTED projection;

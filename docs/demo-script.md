@@ -77,4 +77,3 @@ projection."
 - Contract detail showing sealed criteria, invariants, verification results, and
   independent acceptor status.
 - Dashboard URL and local DB path visible only if they do not reveal secrets.
-

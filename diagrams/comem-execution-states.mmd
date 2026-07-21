@@ -1,0 +1,26 @@
+graph LR
+    READY["ready"] -->|"claim_assignment<br/>Run = claimed"| CLAIMED["claimed"]
+    CLAIMED -->|"heartbeat_run<br/>Run = running"| RUNNING["running"]
+    RUNNING -->|"request_intervention<br/>Run = awaiting_human"| HUMAN["awaiting_human"]
+    HUMAN -->|"respond_intervention<br/>Run = running"| RUNNING
+    RUNNING -->|"submit_handoff<br/>Run = completed_gate_passed"| REVIEW["awaiting_review"]
+
+    REVIEW -->|"integrator_accepted"| ACCEPTED["accepted"]
+    REVIEW -->|"integrator_rejected"| REJECTED["rejected"]
+    REVIEW -->|"needs_fix<br/>Run = completed_gate_failed"| FIX["needs_fix"]
+    FIX -->|"重新 claim<br/>创建新 Run"| CLAIMED
+
+    ACTIVE["任一非终态 Assignment"] -->|"cancel_assignment"| CANCELLED["cancelled"]
+    ACTIVE -->|"supersede_assignment"| SUPERSEDED["superseded"]
+    ACTIVE -. "终止活动 Run" .-> OLD_RUN["Run = cancelled<br/>或被新 Run superseded"]
+
+    DECLARED["已声明但当前无正式写入路径<br/>Assignment: proposed / awaiting_approval / blocked<br/>Run: awaiting_approval / stalled / failed"]
+
+    classDef normal fill:#e8f1ff,stroke:#3b82f6,color:#102a43;
+    classDef wait fill:#fff4df,stroke:#d97706,color:#4a2b00;
+    classDef terminal fill:#eaf8ef,stroke:#2f855a,color:#163b28;
+    classDef gap fill:#fdecec,stroke:#c53030,color:#5b1515,stroke-dasharray: 5 3;
+    class READY,CLAIMED,RUNNING,FIX,ACTIVE normal;
+    class HUMAN,REVIEW wait;
+    class ACCEPTED,REJECTED,CANCELLED,SUPERSEDED,OLD_RUN terminal;
+    class DECLARED gap;

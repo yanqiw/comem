@@ -103,4 +103,3 @@ Repo: https://github.com/yanqiw/comem
   coordination.
 - Hacker News "Show HN" only after install works from PyPI.
 - X/LinkedIn short form with the dashboard screenshot.
-

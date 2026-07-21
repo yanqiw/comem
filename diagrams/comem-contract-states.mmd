@@ -1,0 +1,32 @@
+graph LR
+    DRAFT["drafting<br/>可增加 Invariant"] -->|"seal_contract<br/>冻结条件 + 绑定独立 acceptor"| SEALED["criteria_sealed"]
+    SEALED -->|"首个 report_verification"| VERIFYING["verifying"]
+    SEALED --> EVAL{"evaluate_contract"}
+    VERIFYING --> EVAL
+
+    EVAL -->|"全部 required passed<br/>且无 open blocker"| ACCEPTOR["awaiting_acceptor"]
+    EVAL -->|"仍失败，但次数内且有进展"| REPAIR["repair_ready<br/>自动创建 Repair Assignment"]
+    REPAIR -->|"补充 Verification 后重评"| EVAL
+    EVAL -->|"超过次数或无进展"| HUMAN["awaiting_human"]
+
+    ACCEPTOR -->|"accept_contract"| ACCEPTED["accepted"]
+    ACCEPTOR -->|"reject_contract"| HUMAN
+    HUMAN -->|"reopen_contract"| DRAFT
+
+    RAISE["raise_deviation"] --> OPEN["Deviation = open<br/>disposition 可为 blocker"]
+    OPEN -->|"waive_deviation<br/>仅 bound acceptor"| WAIVED["Deviation = waived<br/>disposition 改为 acceptable_this_phase"]
+    OPEN -. "blocker 参与 evaluate" .-> EVAL
+    OPEN -. "当前缺失" .-> MISSING["没有 resolved / superseded / remediating"]
+
+    REOPEN_NOTE["reopen_contract<br/>任何非 accepted / cancelled 合同<br/>清空 Verification 后回 drafting"] -.-> DRAFT
+    UNREACHABLE["Contract 已声明但当前无正式写入路径<br/>rejected / cancelled"]
+
+    classDef normal fill:#e8f1ff,stroke:#3b82f6,color:#102a43;
+    classDef wait fill:#fff4df,stroke:#d97706,color:#4a2b00;
+    classDef terminal fill:#eaf8ef,stroke:#2f855a,color:#163b28;
+    classDef gap fill:#fdecec,stroke:#c53030,color:#5b1515,stroke-dasharray: 5 3;
+    class DRAFT,SEALED,VERIFYING,REPAIR normal;
+    class EVAL,ACCEPTOR,HUMAN,OPEN wait;
+    class ACCEPTED,WAIVED terminal;
+    class RAISE,REOPEN_NOTE normal;
+    class MISSING,UNREACHABLE gap;

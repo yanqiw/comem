@@ -1,0 +1,31 @@
+graph TD
+    LEDGER["Append-only Event Ledger<br/>唯一事件事实"]
+    ASSIGN["Assignment.status"]
+    CONTRACT["Contract.status + Verification + Deviation"]
+
+    ASSIGN -->|"lane_by_status"| TASKBOARD["Assignment Board<br/>ready / running / awaiting review / needs fix..."]
+    ASSIGN -->|"异常状态计数"| TASKNEED["Needs attention 统计<br/>任务流程健康度"]
+
+    LEDGER -->|"每个 Run 最新 human_brief_updated"| BRIEF["Human Resume Brief"]
+    LEDGER -->|"存在更新事件且超过窗口"| FRESH["fresh / stale"]
+    FRESH --> BRIEF
+
+    LEDGER -->|"attention_raised<br/>Run + dedupe_key 取最新"| YG["Yellow / Green<br/>非阻塞提醒与解决"]
+    LEDGER -->|"未响应 intervention_requested"| RED["Red<br/>阻塞人工介入"]
+    YG --> HUMANATTN["Human Attention<br/>人的收件箱"]
+    RED --> HUMANATTN
+
+    CONTRACT -->|"awaiting_human / repair_ready<br/>或任意 open blocker"| GOV["Governance Needs attention<br/>合同治理异常"]
+    CONTRACT -->|"verifying / awaiting_acceptor"| INFLIGHT["Governance In flight"]
+    CONTRACT -->|"accepted"| DONE["Governance Accepted"]
+
+    LEDGER -->|"integrator_review = accepted"| SNAP["Accepted Projection<br/>导出 accepted-state"]
+
+    GOV -. "当前不会自动进入" .-> HUMANATTN
+
+    classDef source fill:#fff4df,stroke:#d97706,color:#4a2b00;
+    classDef projection fill:#eaf8ef,stroke:#2f855a,color:#163b28;
+    classDef gap fill:#fdecec,stroke:#c53030,color:#5b1515,stroke-dasharray: 5 3;
+    class LEDGER,ASSIGN,CONTRACT source;
+    class TASKBOARD,TASKNEED,BRIEF,FRESH,YG,RED,HUMANATTN,GOV,INFLIGHT,DONE,SNAP projection;
+    class GOV gap;
