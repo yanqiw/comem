@@ -24,9 +24,10 @@ def test_get_team_board_schema_advertises_exact_status_enum(tmp_path: Path) -> N
 
     assert set(enum_schema["enum"]) == set(get_args(AssignmentStatus))
     assert "one exact assignment status" in status_schema["description"]
-    assert "Omit to exclude accepted, rejected, cancelled, and superseded" in status_schema[
-        "description"
-    ]
+    assert (
+        "Omit to exclude accepted, rejected, cancelled, and superseded"
+        in status_schema["description"]
+    )
 
 
 def test_get_team_board_tool_returns_only_compact_assignment_fields(tmp_path: Path) -> None:

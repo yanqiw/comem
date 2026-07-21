@@ -514,9 +514,7 @@ def test_compact_team_board_default_excludes_historical_terminal_statuses(
 
     assert result["team_id"] == "default"
     assert {item["status"] for item in result["assignments"]} == DEFAULT_COMPACT_STATUSES
-    assert all(
-        set(item) == {"assignment_id", "title", "status"} for item in result["assignments"]
-    )
+    assert all(set(item) == {"assignment_id", "title", "status"} for item in result["assignments"])
 
 
 @pytest.mark.parametrize("status", sorted(ASSIGNMENT_STATUSES))
