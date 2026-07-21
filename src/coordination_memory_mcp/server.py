@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from coordination_memory_mcp.store import CoordinationMemory
+from mcp.server.fastmcp import FastMCP
+from pydantic import Field
+
+from coordination_memory_mcp.store import AssignmentStatus, CoordinationMemory
 
 DEFAULT_DB_PATH = ".coordination-memory/coordination.sqlite3"
 
@@ -13,11 +16,9 @@ def memory_from_env() -> CoordinationMemory:
     return CoordinationMemory(os.environ.get("COORDINATION_MEMORY_DB", DEFAULT_DB_PATH))
 
 
-def main() -> None:
-    from mcp.server.fastmcp import FastMCP
-
+def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     mcp = FastMCP("P2 Coordination Memory", json_response=True)
-    memory = memory_from_env()
+    memory = memory or memory_from_env()
 
     @mcp.tool()
     def register_actor(
@@ -422,10 +423,22 @@ def main() -> None:
         return memory.get_snapshot()
 
     @mcp.tool()
-    def get_team_board(team_id: str = "default") -> dict[str, Any]:
-        """Return a team's assignment lanes from the local store."""
+    def get_team_board(
+        team_id: str = "default",
+        status: Annotated[
+            AssignmentStatus | None,
+            Field(
+                description=(
+                    "Filter by one exact assignment status. "
+                    "Omit to exclude accepted, rejected, cancelled, "
+                    "and superseded assignments."
+                )
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Return compact assignment identities and statuses for one team."""
 
-        return memory.get_team_board(team_id)
+        return memory.get_team_board_compact(team_id=team_id, status=status)
 
     @mcp.tool()
     def get_assignment_detail(assignment_id: str) -> dict[str, Any]:
@@ -703,7 +716,11 @@ def main() -> None:
             team_id=team_id,
         )
 
-    mcp.run(transport="stdio")
+    return mcp
+
+
+def main() -> None:
+    build_mcp_server().run(transport="stdio")
 
 
 if __name__ == "__main__":
