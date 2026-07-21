@@ -49,18 +49,57 @@ Alternatives considered:
 
 ## MCP Contract
 
-The tool signature becomes:
+The accepted status values must be represented by one shared type so the MCP
+schema and store validation cannot drift:
 
 ```python
+from typing import Literal, TypeAlias, get_args
+
+AssignmentStatus: TypeAlias = Literal[
+    "proposed",
+    "ready",
+    "claimed",
+    "running",
+    "awaiting_human",
+    "awaiting_approval",
+    "awaiting_review",
+    "needs_fix",
+    "blocked",
+    "accepted",
+    "rejected",
+    "cancelled",
+    "superseded",
+]
+
+ASSIGNMENT_STATUSES = set(get_args(AssignmentStatus))
+```
+
+The MCP wrapper imports this shared type. Its signature becomes:
+
+```python
+from typing import Annotated
+
+from pydantic import Field
+
 get_team_board(
     team_id: str = "default",
-    status: str | None = None,
+    status: Annotated[
+        AssignmentStatus | None,
+        Field(
+            description=(
+                "Filter by one exact assignment status. Omit to exclude "
+                "accepted, rejected, cancelled, and superseded assignments."
+            )
+        ),
+    ] = None,
 ) -> dict[str, Any]
 ```
 
 `status` is a single exact assignment status. Lists, tuples, comma-separated
 values, aliases, and lane names that are not real assignment statuses are not
-supported.
+supported. FastMCP must expose the `Literal` values as an `enum` in the tool's
+JSON Schema, while `Field.description` explains the default behavior to the
+agent.
 
 The response is flat rather than grouped into lanes:
 
@@ -115,8 +154,10 @@ When `status` is supplied, it is matched exactly. In particular:
 - `accepted`, `rejected`, `cancelled`, and `superseded` are returned when
   explicitly requested.
 
-The status must be a member of the store's `ASSIGNMENT_STATUSES` set. An invalid
-status raises `ValidationError`; it must not silently produce an empty result.
+The status must be a member of the shared `AssignmentStatus` definition. The
+MCP schema rejects unsupported values before invocation, and the store retains
+runtime validation for direct Python callers. An invalid status must not
+silently produce an empty result.
 
 ## Query and Ordering
 
@@ -167,8 +208,11 @@ shape.
 ## Error Handling
 
 - An unknown `team_id` produces the existing team-not-found validation error.
-- An invalid `status` produces a validation error that identifies the invalid
-  value and indicates that only one exact assignment status is accepted.
+- At the MCP boundary, an invalid `status` fails input-schema validation and the
+  schema advertises all accepted enum values.
+- At the store boundary, an invalid `status` produces a `ValidationError` that
+  identifies the invalid value and indicates that only one exact assignment
+  status is accepted.
 - A valid status with no matching assignments returns an empty `assignments`
   array.
 
@@ -190,6 +234,8 @@ Store tests must cover:
 MCP tests must cover:
 
 - The tool exposes the optional single `status` argument.
+- The generated input schema contains every `AssignmentStatus` value as the
+  `status` enum and includes the default-exclusion description.
 - The response contains `team_id` and a flat `assignments` array.
 - The response does not contain `team`, `lanes`, `metadata`,
   `acceptance_criteria`, or `allowed_paths`.
