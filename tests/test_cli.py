@@ -106,6 +106,24 @@ def test_init_writes_all_tools(tmp_path) -> None:
     assert scaffold.MARKER_END in text
 
 
+def test_init_documents_compact_team_board_contract(tmp_path) -> None:
+    scaffold.run_init(tmp_path)
+
+    generated = [
+        tmp_path / "AGENTS.md",
+        tmp_path / ".claude/skills/coordination-memory/SKILL.md",
+        tmp_path / ".cursor/rules/coordination-memory.mdc",
+        tmp_path / ".github/copilot-instructions.md",
+    ]
+    for generated_file in generated:
+        text = generated_file.read_text()
+        assert "returns only `assignment_id`, `title`, and `status`" in text
+        assert "one exact status" in text
+        for status in ("accepted", "rejected", "cancelled", "superseded"):
+            assert f"`{status}`" in text
+        assert "`get_assignment_detail` for the full task contract" in text
+
+
 def test_init_idempotent_no_duplicate_block(tmp_path) -> None:
     scaffold.run_init(tmp_path)
     first = (tmp_path / "AGENTS.md").read_text()

@@ -402,14 +402,15 @@ def test_archive_workspace_requires_integrator(tmp_path: Path) -> None:
         )
 
 
-def test_server_registers_workspace_tools() -> None:
-    import inspect
+def test_server_registers_workspace_tools(tmp_path: Path) -> None:
+    import asyncio
 
     from coordination_memory_mcp import server as server_mod
 
-    src = inspect.getsource(server_mod.main)
+    mcp = server_mod.build_mcp_server(open_memory(tmp_path))
+    registered = {tool.name for tool in asyncio.run(mcp.list_tools())}
     for tool in ["list_workspaces", "get_workspace_detail", "archive_workspace"]:
-        assert f"def {tool}(" in src, f"missing MCP tool: {tool}"
+        assert tool in registered, f"missing MCP tool: {tool}"
 
 
 def test_inserted_events_default_to_internal_safety_label(tmp_path: Path) -> None:

@@ -36,6 +36,10 @@ your own work as done.
 9. Read models: `get_team_board`, `get_assignment_detail`, `get_run_detail`,
    `get_human_brief`, `get_attention_board`.
 
+`get_team_board` returns only `assignment_id`, `title`, and `status`. It accepts
+one exact status; by default it omits `accepted`, `rejected`, `cancelled`, and
+`superseded`. Call `get_assignment_detail` for the full task contract.
+
 ### Human status and attention
 
 Human Resume Brief is a one-minute status view for a person. Keep it current
@@ -170,6 +174,10 @@ not force.
   `accept_event`, `reject_event`, `respond_intervention`.
 - Read models (any role): `get_team_board`, `get_assignment_detail`,
   `get_run_detail`, `get_human_brief`, `get_attention_board`, `get_snapshot`.
+
+`get_team_board` returns only `assignment_id`, `title`, and `status`. It accepts
+one exact status; by default it omits `accepted`, `rejected`, `cancelled`, and
+`superseded`. Call `get_assignment_detail` for the full task contract.
 - Acceptance contracts: `create_acceptance_contract`, `add_invariant`,
   `bind_assignment_to_contract`, `seal_contract`, `report_verification`,
   `evaluate_contract`, `accept_contract`, `reject_contract`, `raise_deviation`,

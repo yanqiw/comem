@@ -892,12 +892,13 @@ def test_list_contracts_filters_by_team(tmp_path: Path) -> None:
 # ── Task 15: MCP tool wrappers in server.py ───────────────────────────────────
 
 
-def test_server_registers_contract_tools() -> None:
-    import inspect
+def test_server_registers_contract_tools(tmp_path: Path) -> None:
+    import asyncio
 
     from coordination_memory_mcp import server as server_mod
 
-    src = inspect.getsource(server_mod.main)
+    mcp = server_mod.build_mcp_server(open_memory(tmp_path))
+    registered = {tool.name for tool in asyncio.run(mcp.list_tools())}
     for tool in [
         "create_acceptance_contract",
         "add_invariant",
@@ -913,7 +914,7 @@ def test_server_registers_contract_tools() -> None:
         "get_contract_detail",
         "list_contracts",
     ]:
-        assert f"def {tool}(" in src, f"missing MCP tool: {tool}"
+        assert tool in registered, f"missing MCP tool: {tool}"
 
 
 def test_contract_detail_includes_bound_assignments_and_events(tmp_path: Path) -> None:

@@ -29,6 +29,12 @@ commands, resume threads, or touch files.
 | `get_human_brief` / `get_attention_board` | any | reconstruct the latest human projections from the event ledger |
 | `get_snapshot` / `export_git_projection` | integrator | accepted projection |
 
+`get_team_board` is an agent-orientation read model. It returns a flat
+`assignments` array whose items contain only `assignment_id`, `title`, and
+`status`. Pass one exact `status` to filter; omitting it excludes `accepted`,
+`rejected`, `cancelled`, and `superseded`. Use `get_assignment_detail` for the
+full task contract, run history, and event timeline.
+
 ### record_run_binding
 
 Updates metadata for one active run and appends a `run_binding_recorded`

@@ -7,6 +7,12 @@ release `vMAJOR.MINOR.PATCH`, which triggers the build-and-publish workflow.
 
 ## [Unreleased]
 
+### Changed
+- **Breaking:** `get_team_board` now returns a compact flat assignment list and
+  accepts one exact status filter. The default omits accepted, rejected,
+  cancelled, and superseded assignments; use `get_assignment_detail` for full
+  assignment fields.
+
 ## [0.2.4] - 2026-07-06
 
 ### Added
