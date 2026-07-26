@@ -114,3 +114,78 @@ def test_compact_workspace_mcp_tools_return_compact_projections(tmp_path: Path) 
     )
     assert set(detail) == {"workspace", "teams", "assignment_counts", "assignment_total"}
     assert "assignments" not in detail
+
+
+def test_review_discovery_mcp_tools_are_team_scoped_and_split_summary_from_detail(
+    tmp_path: Path,
+) -> None:
+    """Removing required scalar inputs or exposing full review payloads must fail this test."""
+    memory = open_memory(tmp_path)
+    memory.create_team(
+        team_id="team-a",
+        workspace_id="workspace-a",
+        name="Team A",
+        owner_actor_id="integrator",
+    )
+    assignment = memory.create_assignment(
+        assignment_id="review-tool-assignment",
+        title="Review tool assignment",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        workspace_id="workspace-a",
+        team_id="team-a",
+    )
+    claimed = memory.claim_assignment(
+        assignment_id=assignment["assignment_id"],
+        actor_id="review-tool-agent",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    event = memory.submit_handoff(
+        assignment_id=assignment["assignment_id"],
+        actor_id="review-tool-agent",
+        actor_role="agent",
+        base_revision=claimed["revision"],
+        payload={"summary": "MCP_REVIEW_PAYLOAD_SENTINEL" + "x" * 4096},
+    )
+    mcp = build_mcp_server(memory)
+    tools = {tool.name: tool for tool in asyncio.run(mcp.list_tools())}
+
+    review_schema = tools["list_pending_reviews"].inputSchema
+    assert review_schema["required"] == ["team_id"]
+    assert review_schema["properties"]["team_id"]["type"] == "string"
+    assert "default" not in review_schema["properties"]["team_id"]
+    event_schema = tools["get_event_detail"].inputSchema
+    assert event_schema["required"] == ["event_id"]
+    assert set(event_schema["properties"]) == {"event_id"}
+    assert event_schema["properties"]["event_id"]["type"] == "string"
+    assert "default" not in event_schema["properties"]["event_id"]
+
+    with pytest.raises(ToolError, match="Input should be"):
+        asyncio.run(mcp.call_tool("list_pending_reviews", {"team_id": ["team-a"]}))
+
+    _content, compact = asyncio.run(
+        mcp.call_tool("list_pending_reviews", {"team_id": "team-a"})
+    )
+    assert compact == {
+        "team_id": "team-a",
+        "reviews": [
+            {
+                "event_id": event["event_id"],
+                "assignment_id": assignment["assignment_id"],
+                "assignment_title": "Review tool assignment",
+                "run_id": claimed["active_run_id"],
+                "event_type": "handoff_submitted",
+                "status": "completed_gate_passed",
+                "actor_id": "review-tool-agent",
+                "current_assignment_revision": event["assignment_revision"],
+                "created_at": event["created_at"],
+            }
+        ],
+    }
+    assert "MCP_REVIEW_PAYLOAD_SENTINEL" not in str(compact)
+
+    _content, detail = asyncio.run(mcp.call_tool("get_event_detail", {"event_id": event["event_id"]}))
+    assert detail["payload"] == {"summary": "MCP_REVIEW_PAYLOAD_SENTINEL" + "x" * 4096}
+    assert detail["current_assignment_revision"] == event["assignment_revision"]

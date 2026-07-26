@@ -2037,6 +2037,208 @@ def test_assignment_claims_do_not_enter_pending_reviews(tmp_path: Path) -> None:
     assert [item["event_id"] for item in memory.list_pending_reviews()] == [evidence["event_id"]]
 
 
+def test_list_pending_reviews_compact_isolates_team_and_omits_event_payloads(
+    tmp_path: Path,
+) -> None:
+    """Removing the SQL team filter or returning full events must fail this test."""
+    memory = open_memory(tmp_path)
+    for team_id in ("team-a", "team-b", "empty"):
+        memory.create_team(
+            team_id=team_id,
+            workspace_id=f"workspace-{team_id}",
+            name=team_id,
+            owner_actor_id="integrator",
+        )
+
+    events = {}
+    for team_id, sentinel in (
+        ("team-a", "TEAM_A_PAYLOAD_SENTINEL"),
+        ("team-b", "TEAM_B_PAYLOAD_SENTINEL"),
+    ):
+        assignment = memory.create_assignment(
+            assignment_id=f"assignment-{team_id}",
+            title=f"Assignment {team_id}",
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=0,
+            workspace_id=f"workspace-{team_id}",
+            team_id=team_id,
+        )
+        claimed = memory.claim_assignment(
+            assignment_id=assignment["assignment_id"],
+            actor_id=f"agent-{team_id}",
+            actor_role="agent",
+            base_revision=assignment["revision"],
+        )
+        events[team_id] = memory.submit_handoff(
+            assignment_id=assignment["assignment_id"],
+            actor_id=f"agent-{team_id}",
+            actor_role="agent",
+            base_revision=claimed["revision"],
+            payload={"summary": sentinel + "x" * 4096},
+        )
+
+    result = memory.list_pending_reviews_compact("team-a")
+
+    assert result["team_id"] == "team-a"
+    assert len(result["reviews"]) == 1
+    review = result["reviews"][0]
+    assert set(review) == {
+        "event_id",
+        "assignment_id",
+        "assignment_title",
+        "run_id",
+        "event_type",
+        "status",
+        "actor_id",
+        "current_assignment_revision",
+        "created_at",
+    }
+    assert review["event_id"] == events["team-a"]["event_id"]
+    assert review["current_assignment_revision"] == memory.get_assignment_detail(
+        review["assignment_id"]
+    )["assignment"]["revision"]
+    assert "TEAM_A_PAYLOAD_SENTINEL" not in json.dumps(result)
+    assert "TEAM_B_PAYLOAD_SENTINEL" not in json.dumps(result)
+    assert memory.list_pending_reviews_compact("empty") == {"team_id": "empty", "reviews": []}
+    with pytest.raises(ValidationError, match=r"^team not found: missing$"):
+        memory.list_pending_reviews_compact("missing")
+
+
+def test_list_pending_reviews_compact_returns_every_pending_row_for_team(
+    tmp_path: Path,
+) -> None:
+    """Adding a result cap or pagination to the compact team projection must fail this test."""
+    memory = open_memory(tmp_path)
+    memory.create_team(
+        team_id="bulk",
+        workspace_id="workspace-bulk",
+        name="Bulk",
+        owner_actor_id="integrator",
+    )
+    assignment = memory.create_assignment(
+        assignment_id="bulk-assignment",
+        title="Bulk assignment",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        workspace_id="workspace-bulk",
+        team_id="bulk",
+    )
+    claimed = memory.claim_assignment(
+        assignment_id=assignment["assignment_id"],
+        actor_id="bulk-agent",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+
+    expected_ids = []
+    revision = claimed["revision"]
+    for index in range(257):
+        event = memory.append_event(
+            assignment_id=assignment["assignment_id"],
+            event_type="evidence_report",
+            status="observed",
+            actor_id="bulk-agent",
+            actor_role="agent",
+            base_revision=revision,
+            payload={"summary": f"evidence {index}"},
+        )
+        expected_ids.append(event["event_id"])
+        revision = event["assignment_revision"]
+
+    result = memory.list_pending_reviews_compact("bulk")
+
+    assert len(result["reviews"]) == 257
+    assert {review["event_id"] for review in result["reviews"]} == set(expected_ids)
+
+
+def test_get_event_detail_retains_full_event_and_current_assignment_revision(
+    tmp_path: Path,
+) -> None:
+    """Dropping event fields or joining a stale assignment revision must fail this test."""
+    memory = open_memory(tmp_path)
+    assignment = memory.create_assignment(
+        assignment_id="event-detail-assignment",
+        title="Event detail assignment",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claimed = memory.claim_assignment(
+        assignment_id=assignment["assignment_id"],
+        actor_id="event-detail-agent",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    event = memory.append_event(
+        assignment_id=assignment["assignment_id"],
+        event_type="evidence_report",
+        status="observed",
+        actor_id="event-detail-agent",
+        actor_role="agent",
+        base_revision=claimed["revision"],
+        payload={"summary": "EVENT_DETAIL_PAYLOAD_SENTINEL" + "x" * 4096},
+    )
+    memory.submit_handoff(
+        assignment_id=assignment["assignment_id"],
+        actor_id="event-detail-agent",
+        actor_role="agent",
+        base_revision=event["assignment_revision"],
+        payload={"summary": "later assignment write"},
+    )
+
+    detail = memory.get_event_detail(event["event_id"])
+
+    assert set(detail) == {
+        "sequence",
+        "event_id",
+        "workspace_id",
+        "team_id",
+        "assignment_id",
+        "run_id",
+        "event_type",
+        "status",
+        "actor_id",
+        "actor_role",
+        "payload",
+        "reviewed_event_id",
+        "assignment_revision",
+        "safety_label",
+        "created_at",
+        "current_assignment_revision",
+    }
+    assert detail["payload"] == {"summary": "EVENT_DETAIL_PAYLOAD_SENTINEL" + "x" * 4096}
+    assert detail["actor_id"] == "event-detail-agent"
+    assert detail["actor_role"] == "agent"
+    assert detail["safety_label"] == "internal"
+    assert detail["assignment_revision"] == event["assignment_revision"]
+    assert detail["current_assignment_revision"] == memory.get_assignment_detail(
+        assignment["assignment_id"]
+    )["assignment"]["revision"]
+    assert detail["current_assignment_revision"] > detail["assignment_revision"]
+
+    memory.create_acceptance_contract(
+        contract_id="contract-detail",
+        title="Contract detail",
+        goal_statement="DETAIL_SENTINEL" + "x" * 4096,
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    contract_event_id = memory.get_contract_detail("contract-detail")["events"][0]["event_id"]
+    contract_detail = memory.get_event_detail(contract_event_id)
+    assert contract_detail["assignment_id"] is None
+    assert contract_detail["run_id"] is None
+    assert contract_detail["reviewed_event_id"] is None
+    assert contract_detail["assignment_revision"] is None
+    assert contract_detail["current_assignment_revision"] is None
+    assert contract_detail["payload"]["goal_statement"] == "DETAIL_SENTINEL" + "x" * 4096
+
+    with pytest.raises(ValidationError, match=r"^event not found: missing$"):
+        memory.get_event_detail("missing")
+
+
 def test_needs_fix_decision_does_not_create_pending_review(tmp_path: Path) -> None:
     memory = open_memory(tmp_path)
     assignment = memory.create_assignment(

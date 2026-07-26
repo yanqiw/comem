@@ -317,10 +317,16 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
         )
 
     @mcp.tool()
-    def list_pending_reviews() -> list[dict[str, Any]]:
-        """List reviewable events that do not yet have an Integrator decision."""
+    def list_pending_reviews(team_id: str) -> dict[str, Any]:
+        """List compact pending review summaries for one exact team ID."""
 
-        return memory.list_pending_reviews()
+        return memory.list_pending_reviews_compact(team_id)
+
+    @mcp.tool()
+    def get_event_detail(event_id: str) -> dict[str, Any]:
+        """Return one complete event and its current assignment revision."""
+
+        return memory.get_event_detail(event_id)
 
     @mcp.tool()
     def review_event(

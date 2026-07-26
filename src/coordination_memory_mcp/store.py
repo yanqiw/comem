@@ -1542,6 +1542,79 @@ class CoordinationMemory:
             ).fetchall()
         return [self._event_from_row(row) for row in rows]
 
+    def list_pending_reviews_compact(self, team_id: str) -> dict[str, Any]:
+        self._get_team(team_id)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                select e.event_id,
+                       e.assignment_id,
+                       a.title as assignment_title,
+                       e.run_id,
+                       e.event_type,
+                       e.status,
+                       e.actor_id,
+                       a.revision as current_assignment_revision,
+                       e.created_at
+                from events e
+                join assignments a on a.assignment_id = e.assignment_id
+                where e.team_id = ?
+                  and e.status in ({status_placeholders})
+                  and e.event_type in ({event_type_placeholders})
+                  and not exists (
+                      select 1 from events decision
+                      where decision.reviewed_event_id = e.event_id
+                        and decision.status in (
+                            'integrator_accepted', 'integrator_rejected', 'needs_fix'
+                        )
+                  )
+                order by e.created_at, e.sequence
+                """.format(
+                    status_placeholders=",".join("?" for _ in REVIEWABLE_EVENT_STATUSES),
+                    event_type_placeholders=",".join("?" for _ in REVIEWABLE_EVENT_TYPES),
+                ),
+                (
+                    team_id,
+                    *tuple(sorted(REVIEWABLE_EVENT_STATUSES)),
+                    *tuple(sorted(REVIEWABLE_EVENT_TYPES)),
+                ),
+            ).fetchall()
+        return {
+            "team_id": team_id,
+            "reviews": [
+                {
+                    "event_id": row["event_id"],
+                    "assignment_id": row["assignment_id"],
+                    "assignment_title": row["assignment_title"],
+                    "run_id": row["run_id"],
+                    "event_type": row["event_type"],
+                    "status": row["status"],
+                    "actor_id": row["actor_id"],
+                    "current_assignment_revision": row["current_assignment_revision"],
+                    "created_at": row["created_at"],
+                }
+                for row in rows
+            ],
+        }
+
+    def get_event_detail(self, event_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                select e.*, a.revision as current_assignment_revision
+                from events e
+                left join assignments a on a.assignment_id = e.assignment_id
+                where e.event_id = ?
+                """,
+                (event_id,),
+            ).fetchone()
+        if row is None:
+            raise ValidationError(f"event not found: {event_id}")
+        return {
+            **self._event_from_row(row),
+            "current_assignment_revision": row["current_assignment_revision"],
+        }
+
     def review_event(
         self,
         *,
