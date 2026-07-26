@@ -18,7 +18,8 @@ def test_release_metadata_versions_match_python_project_version() -> None:
         "uv.lock root package": next(
             package["version"]
             for package in uv_lock["package"]
-            if package["name"] == "coordination-memory-mcp" and package["source"] == {"editable": "."}
+            if package["name"] == "coordination-memory-mcp"
+            and package["source"] == {"editable": "."}
         ),
         "package.json": package_json["version"],
         "package-lock.json root package": package_lock["packages"][""]["version"],
