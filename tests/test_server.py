@@ -70,3 +70,47 @@ def test_get_team_board_tool_rejects_multiple_statuses(tmp_path: Path) -> None:
                 {"team_id": "default", "status": "ready,running"},
             )
         )
+
+
+def test_compact_workspace_mcp_tools_return_compact_projections(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    memory.register_workspace(
+        workspace_id="ws-compact",
+        name="Compact Workspace",
+        metadata={"payload": "PAYLOAD_SENTINEL"},
+    )
+    memory.create_team(
+        team_id="team-compact",
+        workspace_id="ws-compact",
+        name="Compact Team",
+        owner_actor_id="integrator",
+        settings={"payload": "PAYLOAD_SENTINEL"},
+    )
+    memory.create_assignment(
+        assignment_id="assignment-compact",
+        title="Compact assignment",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        workspace_id="ws-compact",
+        team_id="team-compact",
+        metadata={"payload": "PAYLOAD_SENTINEL"},
+    )
+    mcp = build_mcp_server(memory)
+
+    _content, listed = asyncio.run(mcp.call_tool("list_workspaces", {}))
+    assert set(listed) == {"result"}
+    assert set(listed["result"][0]) == {
+        "workspace_id",
+        "name",
+        "status",
+        "team_count",
+        "assignment_counts",
+        "assignment_total",
+    }
+
+    _content, detail = asyncio.run(
+        mcp.call_tool("get_workspace_detail", {"workspace_id": "ws-compact"})
+    )
+    assert set(detail) == {"workspace", "teams", "assignment_counts", "assignment_total"}
+    assert "assignments" not in detail

@@ -259,6 +259,131 @@ def test_list_workspaces_includes_assignment_status_counts(tmp_path: Path) -> No
     assert workspaces["ws-b"]["assignment_total"] == 1
 
 
+def test_compact_workspace_projections_exclude_nested_payloads(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    memory.register_workspace(
+        workspace_id="ws-compact",
+        name="Compact Workspace",
+        repo_root="/repo/compact",
+        default_branch="main",
+        metadata={"payload": "PAYLOAD_SENTINEL"},
+    )
+    memory.create_team(
+        team_id="team-compact",
+        workspace_id="ws-compact",
+        name="Compact Team",
+        owner_actor_id="integrator",
+        phase_key="delivery",
+        settings={"payload": "PAYLOAD_SENTINEL"},
+    )
+    for assignment_id in ["compact-1", "compact-2"]:
+        memory.create_assignment(
+            assignment_id=assignment_id,
+            title=f"Compact assignment {assignment_id}",
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=0,
+            workspace_id="ws-compact",
+            team_id="team-compact",
+            metadata={"payload": "PAYLOAD_SENTINEL"},
+        )
+
+    full = {item["workspace_id"]: item for item in memory.list_workspaces()}["ws-compact"]
+    full_detail = memory.get_workspace_detail("ws-compact")
+    assert full["metadata"] == {"payload": "PAYLOAD_SENTINEL"}
+    assert full["teams"][0]["settings"] == {"payload": "PAYLOAD_SENTINEL"}
+    assert full_detail["assignments"][0]["metadata"] == {"payload": "PAYLOAD_SENTINEL"}
+
+    compact = {item["workspace_id"]: item for item in memory.list_workspaces_compact()}
+    assert compact["ws-compact"] == {
+        "workspace_id": "ws-compact",
+        "name": "Compact Workspace",
+        "status": "active",
+        "team_count": 1,
+        "assignment_counts": {"ready": 2},
+        "assignment_total": 2,
+    }
+    assert set(compact["ws-compact"]) == {
+        "workspace_id",
+        "name",
+        "status",
+        "team_count",
+        "assignment_counts",
+        "assignment_total",
+    }
+
+    detail = memory.get_workspace_detail_compact("ws-compact")
+    assert detail == {
+        "workspace": {
+            "workspace_id": "ws-compact",
+            "name": "Compact Workspace",
+            "status": "active",
+            "repo_root": "/repo/compact",
+            "default_branch": "main",
+        },
+        "teams": [
+            {
+                "team_id": "team-compact",
+                "name": "Compact Team",
+                "status": "active",
+                "phase_key": "delivery",
+                "assignment_counts": {"ready": 2},
+                "assignment_total": 2,
+            }
+        ],
+        "assignment_counts": {"ready": 2},
+        "assignment_total": 2,
+    }
+    assert set(detail) == {"workspace", "teams", "assignment_counts", "assignment_total"}
+    assert set(detail["workspace"]) == {
+        "workspace_id",
+        "name",
+        "status",
+        "repo_root",
+        "default_branch",
+    }
+    assert set(detail["teams"][0]) == {
+        "team_id",
+        "name",
+        "status",
+        "phase_key",
+        "assignment_counts",
+        "assignment_total",
+    }
+    assert "assignments" not in detail
+    assert "PAYLOAD_SENTINEL" not in json.dumps(compact)
+    assert "PAYLOAD_SENTINEL" not in json.dumps(detail)
+
+
+def test_compact_workspace_discovery_returns_all_seeded_workspace_and_team_ids(
+    tmp_path: Path,
+) -> None:
+    memory = open_memory(tmp_path)
+    workspace_ids = [f"ws-bulk-{index:03d}" for index in range(257)]
+    for workspace_id in workspace_ids:
+        memory.register_workspace(workspace_id=workspace_id)
+
+    team_ids = [f"team-bulk-{index:03d}" for index in range(257)]
+    for team_id in team_ids:
+        memory.create_team(
+            team_id=team_id,
+            workspace_id=workspace_ids[0],
+            name=team_id,
+            owner_actor_id="integrator",
+        )
+
+    compact_workspaces = memory.list_workspaces_compact()
+    compact_detail = memory.get_workspace_detail_compact(workspace_ids[0])
+
+    assert [item["workspace_id"] for item in compact_workspaces].count(workspace_ids[0]) == 1
+    compact_workspace_ids = [item["workspace_id"] for item in compact_workspaces]
+    assert set(workspace_ids) <= set(compact_workspace_ids)
+    assert all(compact_workspace_ids.count(workspace_id) == 1 for workspace_id in workspace_ids)
+    assert [item["team_id"] for item in compact_detail["teams"]].count(team_ids[0]) == 1
+    assert {item["team_id"] for item in compact_detail["teams"]} == set(team_ids)
+    assert len(compact_detail["teams"]) == len(team_ids)
+
+
 def test_list_workspaces_includes_legacy_team_workspace_ids(tmp_path: Path) -> None:
     memory = open_memory(tmp_path)
     with sqlite3.connect(memory.db_path) as conn:

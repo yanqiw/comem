@@ -449,6 +449,195 @@ class CoordinationMemory:
             "assignment_total": len(assignments),
         }
 
+    def list_workspaces_compact(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            workspace_rows = conn.execute(
+                """
+                select workspace_id, name, status
+                from workspaces
+                order by workspace_id
+                """
+            ).fetchall()
+            team_rows = conn.execute(
+                """
+                select workspace_id, team_id
+                from teams
+                order by workspace_id, team_id
+                """
+            ).fetchall()
+            assignment_rows = conn.execute(
+                """
+                select workspace_id, status, count(*) as status_count
+                from assignments
+                group by workspace_id, status
+                """
+            ).fetchall()
+            team_assignment_rows = conn.execute(
+                """
+                select workspace_id, team_id
+                from assignments
+                group by workspace_id, team_id
+                """
+            ).fetchall()
+
+        workspaces_by_id: dict[str, dict[str, Any]] = {}
+        for row in workspace_rows:
+            workspace_id = self._display_workspace_id(row["workspace_id"])
+            workspaces_by_id[workspace_id] = {
+                "workspace_id": workspace_id,
+                "name": "Unassigned teams"
+                if workspace_id == UNASSIGNED_WORKSPACE_ID
+                else row["name"],
+                "status": row["status"],
+            }
+
+        assignment_counts: dict[str, dict[str, int]] = {}
+        for row in assignment_rows:
+            workspace_id = self._display_workspace_id(row["workspace_id"])
+            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row[
+                "status_count"
+            ]
+            workspaces_by_id.setdefault(
+                workspace_id,
+                {
+                    "workspace_id": workspace_id,
+                    "name": "Unassigned teams"
+                    if workspace_id == UNASSIGNED_WORKSPACE_ID
+                    else workspace_id,
+                    "status": "active",
+                },
+            )
+
+        team_ids_by_workspace: dict[str, set[str]] = {}
+        for row in [*team_rows, *team_assignment_rows]:
+            workspace_id = self._display_workspace_id(row["workspace_id"])
+            team_ids_by_workspace.setdefault(workspace_id, set()).add(row["team_id"])
+            workspaces_by_id.setdefault(
+                workspace_id,
+                {
+                    "workspace_id": workspace_id,
+                    "name": "Unassigned teams"
+                    if workspace_id == UNASSIGNED_WORKSPACE_ID
+                    else workspace_id,
+                    "status": "active",
+                },
+            )
+
+        workspaces = []
+        for workspace_id in sorted(workspaces_by_id):
+            workspace = workspaces_by_id[workspace_id]
+            counts = assignment_counts.get(workspace_id, {})
+            workspaces.append(
+                {
+                    "workspace_id": workspace["workspace_id"],
+                    "name": workspace["name"],
+                    "status": workspace["status"],
+                    "team_count": len(team_ids_by_workspace.get(workspace_id, set())),
+                    "assignment_counts": counts,
+                    "assignment_total": sum(counts.values()),
+                }
+            )
+        return workspaces
+
+    def get_workspace_detail_compact(self, workspace_id: str) -> dict[str, Any]:
+        workspace_id = self._display_workspace_id(workspace_id)
+        storage_workspace_id = self._storage_workspace_id(workspace_id)
+        with self._connect() as conn:
+            workspace_row = conn.execute(
+                """
+                select workspace_id, name, repo_root, default_branch, status
+                from workspaces
+                where workspace_id = ?
+                """,
+                (storage_workspace_id,),
+            ).fetchone()
+            team_rows = conn.execute(
+                """
+                select team_id, name, status, phase_key
+                from teams
+                where workspace_id = ?
+                order by team_id
+                """,
+                (storage_workspace_id,),
+            ).fetchall()
+            assignment_count_rows = conn.execute(
+                """
+                select team_id, status, count(*) as status_count
+                from assignments
+                where workspace_id = ?
+                group by team_id, status
+                """,
+                (storage_workspace_id,),
+            ).fetchall()
+
+        if workspace_row is None and not team_rows and not assignment_count_rows:
+            raise ValidationError(f"workspace not found: {workspace_id}")
+
+        assignment_counts: dict[str, int] = {}
+        team_assignment_counts: dict[str, dict[str, int]] = {}
+        for row in assignment_count_rows:
+            assignment_counts[row["status"]] = assignment_counts.get(row["status"], 0) + row[
+                "status_count"
+            ]
+            team_assignment_counts.setdefault(row["team_id"], {})[row["status"]] = row[
+                "status_count"
+            ]
+
+        teams = []
+        seen_team_ids = set()
+        for row in team_rows:
+            counts = team_assignment_counts.get(row["team_id"], {})
+            seen_team_ids.add(row["team_id"])
+            teams.append(
+                {
+                    "team_id": row["team_id"],
+                    "name": row["name"],
+                    "status": row["status"],
+                    "phase_key": row["phase_key"],
+                    "assignment_counts": counts,
+                    "assignment_total": sum(counts.values()),
+                }
+            )
+        for team_id in sorted(set(team_assignment_counts) - seen_team_ids):
+            counts = team_assignment_counts[team_id]
+            teams.append(
+                {
+                    "team_id": team_id,
+                    "name": team_id,
+                    "status": "inferred",
+                    "phase_key": None,
+                    "assignment_counts": counts,
+                    "assignment_total": sum(counts.values()),
+                }
+            )
+
+        if workspace_row is None:
+            workspace = {
+                "workspace_id": workspace_id,
+                "name": "Unassigned teams"
+                if workspace_id == UNASSIGNED_WORKSPACE_ID
+                else workspace_id,
+                "status": "active",
+                "repo_root": None,
+                "default_branch": None,
+            }
+        else:
+            workspace = {
+                "workspace_id": workspace_id,
+                "name": "Unassigned teams"
+                if workspace_id == UNASSIGNED_WORKSPACE_ID
+                else workspace_row["name"],
+                "status": workspace_row["status"],
+                "repo_root": workspace_row["repo_root"],
+                "default_branch": workspace_row["default_branch"],
+            }
+        return {
+            "workspace": workspace,
+            "teams": teams,
+            "assignment_counts": assignment_counts,
+            "assignment_total": sum(assignment_counts.values()),
+        }
+
     def archive_workspace(self, *, workspace_id: str, actor_role: str) -> dict[str, Any]:
         self._require_integrator(actor_role)
         now = self._now()

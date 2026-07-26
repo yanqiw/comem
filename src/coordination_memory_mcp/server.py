@@ -78,15 +78,15 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
 
     @mcp.tool()
     def list_workspaces() -> list[dict[str, Any]]:
-        """List workspaces with assignment status counts."""
+        """List compact workspaces with assignment status counts."""
 
-        return memory.list_workspaces()
+        return memory.list_workspaces_compact()
 
     @mcp.tool()
     def get_workspace_detail(workspace_id: str) -> dict[str, Any]:
-        """Return one workspace with its teams, assignments, and status counts."""
+        """Return one compact workspace with teams and status counts."""
 
-        return memory.get_workspace_detail(workspace_id)
+        return memory.get_workspace_detail_compact(workspace_id)
 
     @mcp.tool()
     def archive_workspace(workspace_id: str, actor_role: str) -> dict[str, Any]:
