@@ -24,6 +24,21 @@ def open_memory(tmp_path: Path) -> CoordinationMemory:
     return CoordinationMemory(tmp_path / "coordination.sqlite3")
 
 
+class QueryCountingCoordinationMemory(CoordinationMemory):
+    def __init__(self, db_path: Path) -> None:
+        self.select_count = 0
+        super().__init__(db_path)
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = super()._connect()
+        connection.set_trace_callback(self._trace_statement)
+        return connection
+
+    def _trace_statement(self, statement: str) -> None:
+        if statement.lstrip().lower().startswith("select"):
+            self.select_count += 1
+
+
 DEFAULT_COMPACT_STATUSES = {
     "proposed",
     "ready",
@@ -2541,6 +2556,56 @@ def test_compact_snapshot_returns_empty_maps_and_rejects_unknown_team(tmp_path: 
     assert snapshot["open_governance"] == {}
     with pytest.raises(ValidationError, match=r"^team not found: missing$"):
         memory.get_snapshot_compact("missing")
+
+
+def test_compact_snapshot_open_governance_queries_do_not_scale_per_contract(
+    tmp_path: Path,
+) -> None:
+    memory = QueryCountingCoordinationMemory(tmp_path / "coordination.sqlite3")
+    memory.create_team(
+        team_id="bulk-team",
+        workspace_id="bulk-workspace",
+        name="Bulk Team",
+        owner_actor_id="integrator",
+    )
+
+    def insert_open_contracts(start: int, stop: int) -> None:
+        with sqlite3.connect(memory.db_path) as conn:
+            conn.executemany(
+                """
+                insert into acceptance_contracts (
+                    contract_id, workspace_id, team_id, title, goal_statement,
+                    status, revision, created_by_actor_id, author_actor_id,
+                    acceptor_actor_id, max_repair_attempts, repair_attempt,
+                    last_failing_keys_json, metadata_json, created_at, updated_at,
+                    sealed_at, decided_at
+                ) values (?, 'bulk-workspace', 'bulk-team', ?, 'Goal',
+                          'repair_ready', 1, 'integrator', null, null, 3, 0,
+                          '[]', '{}', '2026-01-01T00:00:00+00:00',
+                          '2026-01-01T00:00:00+00:00', null, null)
+                """,
+                [
+                    (f"open-{index:03d}", f"Open {index:03d}")
+                    for index in range(start, stop)
+                ],
+            )
+
+    insert_open_contracts(0, 1)
+    memory.select_count = 0
+    one_contract = memory.get_snapshot_compact("bulk-team")
+    one_contract_selects = memory.select_count
+
+    insert_open_contracts(1, 257)
+    memory.select_count = 0
+    many_contracts = memory.get_snapshot_compact("bulk-team")
+    many_contract_selects = memory.select_count
+
+    assert set(one_contract["open_governance"]) == {"open-000"}
+    assert len(many_contracts["open_governance"]) == 257
+    assert set(many_contracts["open_governance"]) == {
+        f"open-{index:03d}" for index in range(257)
+    }
+    assert many_contract_selects == one_contract_selects
 
 
 def test_review_rejects_assignment_created_event(tmp_path: Path) -> None:

@@ -2083,9 +2083,48 @@ class CoordinationMemory:
                 """,
                 (team_id,),
             ).fetchall()
+            governance_rows = conn.execute(
+                """
+                select c.contract_id, i.key, i.required, v.outcome
+                from acceptance_contracts c
+                join contract_invariants i on i.contract_id = c.contract_id
+                left join contract_verifications v
+                  on v.contract_id = c.contract_id
+                 and v.invariant_id = i.invariant_id
+                where c.team_id = ?
+                  and c.status in (
+                      'repair_ready', 'awaiting_acceptor', 'awaiting_human', 'verifying'
+                  )
+                order by c.contract_id, v.created_at, v.rowid
+                """,
+                (team_id,),
+            ).fetchall()
+            blocker_rows = conn.execute(
+                """
+                select distinct c.contract_id
+                from acceptance_contracts c
+                join contract_deviations d on d.contract_id = c.contract_id
+                where c.team_id = ?
+                  and c.status in (
+                      'repair_ready', 'awaiting_acceptor', 'awaiting_human', 'verifying'
+                  )
+                  and d.disposition = 'blocker'
+                  and d.status = 'open'
+                """,
+                (team_id,),
+            ).fetchall()
 
         accepted_contracts: dict[str, Any] = {}
         open_governance: dict[str, Any] = {}
+        required_invariants: dict[str, set[str]] = {}
+        latest_outcomes: dict[str, dict[str, str]] = {}
+        for row in governance_rows:
+            contract_id = row["contract_id"]
+            if row["required"]:
+                required_invariants.setdefault(contract_id, set()).add(row["key"])
+            if row["outcome"] is not None:
+                latest_outcomes.setdefault(contract_id, {})[row["key"]] = row["outcome"]
+        blocker_contract_ids = {row["contract_id"] for row in blocker_rows}
         for row in contract_rows:
             contract_id = row["contract_id"]
             if row["status"] == "accepted":
@@ -2101,8 +2140,12 @@ class CoordinationMemory:
                     "status": row["status"],
                     "title": row["title"],
                     "revision": row["revision"],
-                    "failing_invariants": sorted(self._failing_required_keys(contract_id)),
-                    "open_blocker": self._has_open_blocker(contract_id),
+                    "failing_invariants": sorted(
+                        key
+                        for key in required_invariants.get(contract_id, set())
+                        if latest_outcomes.get(contract_id, {}).get(key) != "passed"
+                    ),
+                    "open_blocker": contract_id in blocker_contract_ids,
                     "repair_attempt": row["repair_attempt"],
                 }
 
