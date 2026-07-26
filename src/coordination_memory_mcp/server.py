@@ -423,14 +423,17 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
         )
 
     @mcp.tool()
-    def get_snapshot() -> dict[str, Any]:
-        """Return the derived accepted-state snapshot."""
+    def get_snapshot(team_id: str) -> dict[str, Any]:
+        """Return compact accepted state for one exact team ID.
 
-        return memory.get_snapshot()
+        Discover team IDs with ``get_workspace_detail``.
+        """
+
+        return memory.get_snapshot_compact(team_id)
 
     @mcp.tool()
     def get_team_board(
-        team_id: str = "default",
+        team_id: str,
         status: Annotated[
             AssignmentStatus | None,
             Field(
@@ -442,7 +445,10 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
             ),
         ] = None,
     ) -> dict[str, Any]:
-        """Return compact assignment identities and statuses for one team."""
+        """Return compact assignments for one exact team ID.
+
+        Discover team IDs with ``get_workspace_detail``.
+        """
 
         return memory.get_team_board_compact(team_id=team_id, status=status)
 
@@ -466,17 +472,16 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
 
     @mcp.tool()
     def get_attention_board(
-        team_id: str = "default",
+        team_id: str,
         target: str = "human",
         include_green: bool = False,
     ) -> dict[str, Any]:
-        """Reconstruct Attention for a team and target from the event ledger."""
+        """Reconstruct Attention for one exact team ID and target.
 
-        return memory.get_attention_board(
-            team_id=team_id,
-            target=target,
-            include_green=include_green,
-        )
+        Discover team IDs with ``get_workspace_detail``.
+        """
+
+        return memory.get_attention_board(team_id, target, include_green)
 
     @mcp.tool()
     def export_git_projection(output_dir: str, actor_role: str) -> dict[str, str]:
@@ -712,15 +717,12 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
         return memory.get_contract_detail(contract_id=contract_id)
 
     @mcp.tool()
-    def list_contracts(
-        workspace_id: str | None = None,
-        team_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        """List acceptance contracts, optionally filtered by workspace or team."""
-        return memory.list_contracts(
-            workspace_id=workspace_id,
-            team_id=team_id,
-        )
+    def list_contracts(team_id: str) -> dict[str, Any]:
+        """List compact contracts for one exact team ID.
+
+        Discover team IDs with ``get_workspace_detail``.
+        """
+        return memory.list_contracts_compact(team_id)
 
     return mcp
 

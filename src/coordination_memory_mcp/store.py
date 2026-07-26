@@ -2048,6 +2048,83 @@ class CoordinationMemory:
             },
         }
 
+    def get_snapshot_compact(self, team_id: str) -> dict[str, Any]:
+        self._get_team(team_id)
+        open_statuses = {"repair_ready", "awaiting_acceptor", "awaiting_human", "verifying"}
+        with self._connect() as conn:
+            assignment_rows = conn.execute(
+                """
+                select a.assignment_id,
+                       a.title,
+                       a.revision,
+                       json_extract(d.payload_json, '$.reviewed_event.event_id')
+                           as accepted_event_id,
+                       d.actor_id as accepted_by,
+                       d.created_at as accepted_at
+                from events d
+                join assignments a
+                  on a.assignment_id = json_extract(
+                      d.payload_json, '$.reviewed_event.assignment_id'
+                  )
+                where d.team_id = ?
+                  and d.event_type = 'integrator_review'
+                  and d.status = 'integrator_accepted'
+                order by d.created_at, d.sequence
+                """,
+                (team_id,),
+            ).fetchall()
+            contract_rows = conn.execute(
+                """
+                select contract_id, title, status, revision, acceptor_actor_id,
+                       decided_at, repair_attempt
+                from acceptance_contracts
+                where team_id = ?
+                order by created_at, contract_id
+                """,
+                (team_id,),
+            ).fetchall()
+
+        accepted_contracts: dict[str, Any] = {}
+        open_governance: dict[str, Any] = {}
+        for row in contract_rows:
+            contract_id = row["contract_id"]
+            if row["status"] == "accepted":
+                accepted_contracts[contract_id] = {
+                    "status": "accepted",
+                    "title": row["title"],
+                    "revision": row["revision"],
+                    "acceptor_actor_id": row["acceptor_actor_id"],
+                    "decided_at": row["decided_at"],
+                }
+            elif row["status"] in open_statuses:
+                open_governance[contract_id] = {
+                    "status": row["status"],
+                    "title": row["title"],
+                    "revision": row["revision"],
+                    "failing_invariants": sorted(self._failing_required_keys(contract_id)),
+                    "open_blocker": self._has_open_blocker(contract_id),
+                    "repair_attempt": row["repair_attempt"],
+                }
+
+        return {
+            "schema_version": "agent_team.collaboration.compact_team_snapshot.v1",
+            "generated_at": self._now(),
+            "team_id": team_id,
+            "active_assignments": {
+                row["assignment_id"]: {
+                    "status": "integrator_accepted",
+                    "title": row["title"],
+                    "revision": row["revision"],
+                    "accepted_event_id": row["accepted_event_id"],
+                    "accepted_by": row["accepted_by"],
+                    "accepted_at": row["accepted_at"],
+                }
+                for row in assignment_rows
+            },
+            "accepted_contracts": accepted_contracts,
+            "open_governance": open_governance,
+        }
+
     def _contract_projection(self) -> tuple[dict[str, Any], dict[str, Any]]:
         accepted: dict[str, Any] = {}
         open_gov: dict[str, Any] = {}
@@ -2158,6 +2235,31 @@ class CoordinationMemory:
                 params,
             ).fetchall()
         return [self._contract_from_row(r) for r in rows]
+
+    def list_contracts_compact(self, team_id: str) -> dict[str, Any]:
+        self._get_team(team_id)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                select contract_id, title, status, revision
+                from acceptance_contracts
+                where team_id = ?
+                order by created_at, contract_id
+                """,
+                (team_id,),
+            ).fetchall()
+        return {
+            "team_id": team_id,
+            "contracts": [
+                {
+                    "contract_id": row["contract_id"],
+                    "title": row["title"],
+                    "status": row["status"],
+                    "revision": row["revision"],
+                }
+                for row in rows
+            ],
+        }
 
     def create_acceptance_contract(
         self,

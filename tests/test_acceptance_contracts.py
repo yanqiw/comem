@@ -889,6 +889,73 @@ def test_list_contracts_filters_by_team(tmp_path: Path) -> None:
     assert memory.list_contracts(team_id="other") == []
 
 
+def test_compact_contracts_return_team_scoped_summaries(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    for team_id in ("team-a", "team-b"):
+        memory.create_team(
+            team_id=team_id,
+            workspace_id="default",
+            name=team_id.title(),
+            owner_actor_id="integrator",
+        )
+        created = memory.create_acceptance_contract(
+            contract_id=f"contract-{team_id[-1]}",
+            title=f"Contract {team_id[-1].upper()}",
+            goal_statement=f"Goal {team_id[-1].upper()}",
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=0,
+            team_id=team_id,
+        )
+
+    listed = memory.list_contracts_compact("team-a")
+
+    assert listed == {
+        "team_id": "team-a",
+        "contracts": [
+            {
+                "contract_id": "contract-a",
+                "title": "Contract A",
+                "status": "drafting",
+                "revision": created["revision"],
+            }
+        ],
+    }
+
+
+def test_compact_contracts_are_complete_and_validate_team(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    memory.create_team(
+        team_id="bulk-team",
+        workspace_id="default",
+        name="Bulk Team",
+        owner_actor_id="integrator",
+    )
+    expected_ids = {f"contract-{index:03d}" for index in range(257)}
+    for contract_id in sorted(expected_ids):
+        memory.create_acceptance_contract(
+            contract_id=contract_id,
+            title=contract_id,
+            goal_statement="Goal",
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=0,
+            team_id="bulk-team",
+        )
+
+    listed = memory.list_contracts_compact("bulk-team")
+
+    actual_ids = [contract["contract_id"] for contract in listed["contracts"]]
+    assert len(actual_ids) == 257
+    assert set(actual_ids) == expected_ids
+    assert memory.list_contracts_compact("default") == {
+        "team_id": "default",
+        "contracts": [],
+    }
+    with pytest.raises(ValidationError, match=r"^team not found: missing$"):
+        memory.list_contracts_compact("missing")
+
+
 # ── Task 15: MCP tool wrappers in server.py ───────────────────────────────────
 
 

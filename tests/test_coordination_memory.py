@@ -2372,6 +2372,177 @@ def test_integrator_accept_updates_snapshot_and_review_queue(tmp_path: Path) -> 
     assert snapshot["accepted_events"][0]["payload"]["summary"] == "static gate passed"
 
 
+def test_compact_snapshot_is_team_scoped_and_excludes_full_payloads(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    for team_id in ("team-a", "team-b"):
+        memory.create_team(
+            team_id=team_id,
+            workspace_id=f"workspace-{team_id}",
+            name=team_id.title(),
+            owner_actor_id="integrator",
+        )
+        assignment = memory.create_assignment(
+            assignment_id=f"task-{team_id[-1]}",
+            title=f"Task {team_id[-1].upper()}",
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=0,
+            workspace_id=f"workspace-{team_id}",
+            team_id=team_id,
+        )
+        handoff = memory.submit_handoff(
+            assignment_id=assignment["assignment_id"],
+            actor_id=f"agent-{team_id[-1]}",
+            actor_role="agent",
+            base_revision=assignment["revision"],
+            payload={"summary": f"PAYLOAD_SENTINEL_{team_id}"},
+        )
+        memory.accept_event(
+            event_id=handoff["event_id"],
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=handoff["assignment_revision"],
+            decision_note="accepted",
+        )
+        with sqlite3.connect(memory.db_path) as conn:
+            conn.execute(
+                """
+                insert into acceptance_contracts (
+                    contract_id, workspace_id, team_id, title, goal_statement,
+                    status, revision, created_by_actor_id, author_actor_id,
+                    acceptor_actor_id, max_repair_attempts, repair_attempt,
+                    last_failing_keys_json, metadata_json, created_at, updated_at,
+                    sealed_at, decided_at
+                ) values (?, ?, ?, ?, ?, 'accepted', 3, 'integrator', null,
+                          ?, 3, 0, '[]', '{}', ?, ?, ?, ?)
+                """,
+                (
+                    f"contract-{team_id[-1]}",
+                    f"workspace-{team_id}",
+                    team_id,
+                    f"Contract {team_id[-1].upper()}",
+                    f"Goal {team_id[-1].upper()}",
+                    f"acceptor-{team_id[-1]}",
+                    handoff["created_at"],
+                    handoff["created_at"],
+                    handoff["created_at"],
+                    handoff["created_at"],
+                ),
+            )
+            conn.execute(
+                """
+                insert into acceptance_contracts (
+                    contract_id, workspace_id, team_id, title, goal_statement,
+                    status, revision, created_by_actor_id, author_actor_id,
+                    acceptor_actor_id, max_repair_attempts, repair_attempt,
+                    last_failing_keys_json, metadata_json, created_at, updated_at,
+                    sealed_at, decided_at
+                ) values (?, ?, ?, ?, ?, 'repair_ready', 5, 'integrator', null,
+                          null, 3, 2, '["deny-test"]', '{}', ?, ?, ?, null)
+                """,
+                (
+                    f"open-contract-{team_id[-1]}",
+                    f"workspace-{team_id}",
+                    team_id,
+                    f"Open Contract {team_id[-1].upper()}",
+                    f"Open Goal {team_id[-1].upper()}",
+                    handoff["created_at"],
+                    handoff["created_at"],
+                    handoff["created_at"],
+                ),
+            )
+            conn.execute(
+                """
+                insert into contract_invariants (
+                    invariant_id, contract_id, key, description, probe_kind,
+                    probe_spec_json, required, is_negative, is_second_instance,
+                    created_at, updated_at
+                ) values (?, ?, 'deny-test', 'Deny invalid access', 'command',
+                          '{}', 1, 1, 0, ?, ?)
+                """,
+                (
+                    f"invariant-{team_id[-1]}",
+                    f"open-contract-{team_id[-1]}",
+                    handoff["created_at"],
+                    handoff["created_at"],
+                ),
+            )
+            conn.execute(
+                """
+                insert into contract_deviations (
+                    deviation_id, contract_id, title, description, disposition,
+                    status, raised_by_actor_id, raised_role, disposed_by_actor_id,
+                    waiver_event_id, created_at, updated_at
+                ) values (?, ?, 'Unsafe shortcut', 'Must be repaired', 'blocker',
+                          'open', 'agent', 'agent', null, null, ?, ?)
+                """,
+                (
+                    f"deviation-{team_id[-1]}",
+                    f"open-contract-{team_id[-1]}",
+                    handoff["created_at"],
+                    handoff["created_at"],
+                ),
+            )
+
+    snapshot = memory.get_snapshot_compact("team-a")
+
+    assert set(snapshot) == {
+        "schema_version",
+        "generated_at",
+        "team_id",
+        "active_assignments",
+        "accepted_contracts",
+        "open_governance",
+    }
+    assert snapshot["schema_version"] == "agent_team.collaboration.compact_team_snapshot.v1"
+    assert set(snapshot["active_assignments"]["task-a"]) == {
+        "status",
+        "title",
+        "revision",
+        "accepted_event_id",
+        "accepted_by",
+        "accepted_at",
+    }
+    assert set(snapshot["accepted_contracts"]["contract-a"]) == {
+        "status",
+        "title",
+        "revision",
+        "acceptor_actor_id",
+        "decided_at",
+    }
+    assert snapshot["open_governance"] == {
+        "open-contract-a": {
+            "status": "repair_ready",
+            "title": "Open Contract A",
+            "revision": 5,
+            "failing_invariants": ["deny-test"],
+            "open_blocker": True,
+            "repair_attempt": 2,
+        }
+    }
+    assert "payload" not in json.dumps(snapshot)
+    assert "team-b" not in json.dumps(snapshot)
+
+
+def test_compact_snapshot_returns_empty_maps_and_rejects_unknown_team(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    memory.create_team(
+        team_id="empty-team",
+        workspace_id="empty-workspace",
+        name="Empty Team",
+        owner_actor_id="integrator",
+    )
+
+    snapshot = memory.get_snapshot_compact("empty-team")
+
+    assert snapshot["team_id"] == "empty-team"
+    assert snapshot["active_assignments"] == {}
+    assert snapshot["accepted_contracts"] == {}
+    assert snapshot["open_governance"] == {}
+    with pytest.raises(ValidationError, match=r"^team not found: missing$"):
+        memory.get_snapshot_compact("missing")
+
+
 def test_review_rejects_assignment_created_event(tmp_path: Path) -> None:
     memory = open_memory(tmp_path)
     assignment = memory.create_assignment(
