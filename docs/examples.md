@@ -11,6 +11,8 @@ register_actor(actor_id="alice", actor_kind="human", display_name="Alice")
 register_actor(actor_id="builder-1", actor_kind="ai", display_name="Builder")
 register_workspace(workspace_id="proj", repo_root="/abs/proj", default_branch="main")
 create_team(team_id="core", workspace_id="proj", name="Core", owner_actor_id="alice")
+list_workspaces()
+get_workspace_detail(workspace_id="proj")
 create_assignment(
     assignment_id="task-1", title="Add rate limiting",
     actor_id="alice", actor_role="integrator", base_revision=0,
@@ -29,7 +31,10 @@ submit_handoff(assignment_id="task-1", actor_id="builder-1", actor_role="agent",
 # -> event status: completed_gate_passed  (NOT accepted yet)
 
 # Integrator reviews
-list_pending_reviews()
+# Select the exact team before high-volume reads; these compact reads use no pagination.
+list_pending_reviews(team_id="core")
+# Read full event data only after selecting a review event ID from that compact list.
+get_event_detail(event_id="evt_...")
 accept_event(event_id="evt_...", actor_id="alice", actor_role="integrator",
              base_revision=4, decision_note="criteria verified")
 # -> status: integrator_accepted  (now it is accepted truth)

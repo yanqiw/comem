@@ -117,11 +117,20 @@ def test_init_documents_compact_team_board_contract(tmp_path) -> None:
     ]
     for generated_file in generated:
         text = generated_file.read_text()
+        assert "`get_workspace_detail`" in text
+        assert "required `team_id`" in text
+        assert "`list_pending_reviews`" in text
+        assert "`get_event_detail`" in text
+        assert "compact acknowledgement" in text
         assert "returns only `assignment_id`, `title`, and `status`" in text
         assert "one exact status" in text
         for status in ("accepted", "rejected", "cancelled", "superseded"):
             assert f"`{status}`" in text
         assert "`get_assignment_detail` for the full task contract" in text
+
+    canonical = (tmp_path / "AGENTS.md").read_text()
+    assert "no pagination" in canonical
+    assert "one exact team is selected before high-volume reads" in canonical
 
 
 def test_init_idempotent_no_duplicate_block(tmp_path) -> None:

@@ -40,6 +40,25 @@ your own work as done.
 one exact status; by default it omits `accepted`, `rejected`, `cancelled`, and
 `superseded`. Call `get_assignment_detail` for the full task contract.
 
+### Compact discovery and scoped reads
+
+1. `list_workspaces` discovers compact workspace IDs.
+2. `get_workspace_detail` (workspace_id) returns compact teams and assignment
+   counts.
+3. Choose one team, then pass its required `team_id` to `get_team_board`,
+   `list_pending_reviews`, `get_snapshot`, `list_contracts`, and
+   `get_attention_board`. Ensure one exact team is selected before high-volume reads.
+   There is no pagination for these compact reads.
+4. Use `get_event_detail`, `get_assignment_detail`, `get_run_detail`, or
+   `get_contract_detail` only after choosing a specific ID from a compact read.
+5. Event-producing writes return a compact acknowledgement without a payload
+   echo. Its ten fields are `sequence`, `event_id`, `assignment_id`, `run_id`,
+   `event_type`, `status`, `reviewed_event_id`, `assignment_revision`,
+   `current_assignment_revision`, and `created_at`.
+
+`get_team_board.status` remains one exact optional status. Omitting it excludes
+`accepted`, `rejected`, `cancelled`, and `superseded` assignments.
+
 ### Human status and attention
 
 Human Resume Brief is a one-minute status view for a person. Keep it current

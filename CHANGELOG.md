@@ -8,6 +8,12 @@ release `vMAJOR.MINOR.PATCH`, which triggers the build-and-publish workflow.
 ## [Unreleased]
 
 ### Changed
+- **Breaking:** MCP workspace discovery, pending reviews, snapshots, and contract
+  lists now return compact responses. High-volume reads require one exact
+  `team_id`; discover a workspace, inspect its teams, and select the team first.
+- **Breaking:** `get_event_detail(event_id)` is the explicit full-event detail
+  read. Event-producing writes now return a compact ten-field acknowledgement
+  without a payload echo.
 - **Breaking:** `get_team_board` now returns a compact flat assignment list and
   accepts one exact status filter. The default omits accepted, rejected,
   cancelled, and superseded assignments; use `get_assignment_detail` for full

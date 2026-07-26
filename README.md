@@ -236,6 +236,7 @@ decision produces accepted state.
 | `register_workspace` | any | create/refresh a workspace record (idempotent) |
 | `create_team` | any | create/refresh a team (auto-creates its workspace) |
 | `create_assignment` | integrator | create a task (optional workspace/team/paths/criteria) |
+| `list_workspaces` / `get_workspace_detail` | any | compact workspace discovery and per-workspace team/count detail |
 | `cancel_assignment` / `supersede_assignment` | integrator | void / retire a task (releases any lease) |
 | `claim_assignment` | agent | claim a lease; records run/session/worktree metadata |
 | `heartbeat_run` | agent | report run liveness |
@@ -243,17 +244,33 @@ decision produces accepted state.
 | `raise_attention` | agent | write yellow/green non-blocking Attention; green resolves a dedupe key |
 | `request_intervention` / `respond_intervention` | agent / human | use the red/blocking path, optionally with a Decision Packet, and move a run to/from an awaiting-human lane |
 | `append_event` / `submit_handoff` | agent | append evidence / submit a reviewable handoff |
-| `list_pending_reviews` | any | reviewable events with no decision yet |
+| `list_pending_reviews` / `get_event_detail` | any | compact team-scoped review summaries / one complete selected event |
 | `review_event` / `accept_event` / `reject_event` | integrator | record a review decision |
 | `get_team_board` / `get_assignment_detail` / `get_run_detail` | any | coordination read models |
 | `get_human_brief` / `get_attention_board` | any | reconstruct latest human projections from the event ledger |
 | `get_snapshot` / `export_git_projection` | integrator | accepted projection (see below) |
 
+### Compact discovery and high-volume reads
+
+Start with `list_workspaces` to discover compact workspace IDs. Then call
+`get_workspace_detail` (workspace_id) for compact teams and assignment counts.
+Choose one exact team before high-volume reads and pass its required `team_id`
+to `get_team_board`, `list_pending_reviews`, `get_snapshot`, `list_contracts`,
+and `get_attention_board`. These reads do not use pagination: do not pass
+pagination controls.
+
 `get_team_board` is an agent-orientation read model. It returns a flat
 `assignments` array whose items contain only `assignment_id`, `title`, and
-`status`. Pass one exact `status` to filter; omitting it excludes `accepted`,
-`rejected`, `cancelled`, and `superseded`. Use `get_assignment_detail` for the
-full task contract, run history, and event timeline.
+`status`. Its `status` is an optional, one exact status filter; omitting it
+excludes `accepted`, `rejected`, `cancelled`, and `superseded`. After choosing
+a specific ID from a compact read, use `get_event_detail`,
+`get_assignment_detail`, `get_run_detail`, or `get_contract_detail` for full
+detail.
+
+Event-producing writes return a compact acknowledgement without a payload echo:
+`sequence`, `event_id`, `assignment_id`, `run_id`, `event_type`, `status`,
+`reviewed_event_id`, `assignment_revision`, `current_assignment_revision`, and
+`created_at`.
 
 **Acceptance contracts**
 
@@ -277,7 +294,7 @@ structured `decision_packet`. Read the latest ledger-derived views with
 
 ```text
 get_human_brief({"run_id": "run_123"})
-get_attention_board({"team_id": "default", "target": "human", "include_green": false})
+get_attention_board({"team_id": "<team_id>", "target": "human", "include_green": false})
 ```
 
 See [the tool reference](docs/tools.md#human-brief-and-attention) for complete
