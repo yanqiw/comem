@@ -308,7 +308,9 @@ class CoordinationMemory:
         assignment_counts: dict[str, dict[str, int]] = {}
         for row in assignment_rows:
             workspace_id = self._display_workspace_id(row["workspace_id"])
-            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row["status_count"]
+            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row[
+                "status_count"
+            ]
             if workspace_id not in workspaces_by_id:
                 workspaces_by_id[workspace_id] = self._inferred_workspace(workspace_id)
 
@@ -494,9 +496,7 @@ class CoordinationMemory:
         assignment_counts: dict[str, dict[str, int]] = {}
         for row in assignment_rows:
             workspace_id = self._display_workspace_id(row["workspace_id"])
-            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row[
-                "status_count"
-            ]
+            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row["status_count"]
             workspaces_by_id.setdefault(
                 workspace_id,
                 {
@@ -1062,7 +1062,7 @@ class CoordinationMemory:
                 """,
                 (self._json(metadata), now, run_id),
             )
-            self._insert_run_event(
+            event = self._insert_run_event(
                 conn,
                 run=run,
                 assignment=assignment,
@@ -1076,7 +1076,7 @@ class CoordinationMemory:
                 reviewed_event_id=None,
                 created_at=now,
             )
-        return self.get_run_detail(run_id)
+        return event
 
     def checkpoint_run(
         self,
@@ -1613,6 +1613,31 @@ class CoordinationMemory:
         return {
             **self._event_from_row(row),
             "current_assignment_revision": row["current_assignment_revision"],
+        }
+
+    def project_event_ack(self, event: dict[str, Any]) -> dict[str, Any]:
+        current_assignment_revision = None
+        assignment_id = event["assignment_id"]
+        if assignment_id is not None:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "select revision from assignments where assignment_id = ?",
+                    (assignment_id,),
+                ).fetchone()
+            if row is None:
+                raise ValidationError(f"assignment not found: {assignment_id}")
+            current_assignment_revision = row["revision"]
+        return {
+            "sequence": event["sequence"],
+            "event_id": event["event_id"],
+            "assignment_id": assignment_id,
+            "run_id": event["run_id"],
+            "event_type": event["event_type"],
+            "status": event["status"],
+            "reviewed_event_id": event["reviewed_event_id"],
+            "assignment_revision": event["assignment_revision"],
+            "current_assignment_revision": current_assignment_revision,
+            "created_at": event["created_at"],
         }
 
     def review_event(

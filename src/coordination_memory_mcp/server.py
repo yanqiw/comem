@@ -20,6 +20,9 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     mcp = FastMCP("P2 Coordination Memory", json_response=True)
     memory = memory or memory_from_env()
 
+    def event_ack(event: dict[str, Any]) -> dict[str, Any]:
+        return memory.project_event_ack(event)
+
     @mcp.tool()
     def register_actor(
         actor_id: str,
@@ -166,14 +169,16 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Append a structured coordination event without mutating history."""
 
-        return memory.append_event(
-            assignment_id=assignment_id,
-            event_type=event_type,
-            status=status,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            base_revision=base_revision,
-            payload=payload,
+        return event_ack(
+            memory.append_event(
+                assignment_id=assignment_id,
+                event_type=event_type,
+                status=status,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                base_revision=base_revision,
+                payload=payload,
+            )
         )
 
     @mcp.tool()
@@ -186,12 +191,14 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Submit a reviewable handoff event; completion is not acceptance."""
 
-        return memory.submit_handoff(
-            assignment_id=assignment_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            base_revision=base_revision,
-            payload=payload,
+        return event_ack(
+            memory.submit_handoff(
+                assignment_id=assignment_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                base_revision=base_revision,
+                payload=payload,
+            )
         )
 
     @mcp.tool()
@@ -203,11 +210,13 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Record run liveness and keep the assignment in a running lane."""
 
-        return memory.heartbeat_run(
-            run_id=run_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            summary=summary,
+        return event_ack(
+            memory.heartbeat_run(
+                run_id=run_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                summary=summary,
+            )
         )
 
     @mcp.tool()
@@ -221,13 +230,15 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Refresh the latest human-facing Brief without changing run status."""
 
-        return memory.checkpoint_run(
-            run_id=run_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            client_update_id=client_update_id,
-            source_event_sequence=source_event_sequence,
-            brief=brief,
+        return event_ack(
+            memory.checkpoint_run(
+                run_id=run_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                client_update_id=client_update_id,
+                source_event_sequence=source_event_sequence,
+                brief=brief,
+            )
         )
 
     @mcp.tool()
@@ -246,18 +257,20 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Write non-blocking yellow or green Attention for a run."""
 
-        return memory.raise_attention(
-            run_id=run_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            client_update_id=client_update_id,
-            level=level,
-            target=target,
-            dedupe_key=dedupe_key,
-            reason_code=reason_code,
-            why_now=why_now,
-            recommended_action=recommended_action,
-            source_event_ids=source_event_ids,
+        return event_ack(
+            memory.raise_attention(
+                run_id=run_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                client_update_id=client_update_id,
+                level=level,
+                target=target,
+                dedupe_key=dedupe_key,
+                reason_code=reason_code,
+                why_now=why_now,
+                recommended_action=recommended_action,
+                source_event_ids=source_event_ids,
+            )
         )
 
     @mcp.tool()
@@ -270,12 +283,14 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Update active run communication metadata and append an observed event."""
 
-        return memory.record_run_binding(
-            run_id=run_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            binding_patch=binding_patch,
-            event_payload=event_payload,
+        return event_ack(
+            memory.record_run_binding(
+                run_id=run_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                binding_patch=binding_patch,
+                event_payload=event_payload,
+            )
         )
 
     @mcp.tool()
@@ -289,13 +304,15 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Move an active run into a local awaiting-human lane."""
 
-        return memory.request_intervention(
-            run_id=run_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            prompt=prompt,
-            intervention_kind=intervention_kind,
-            decision_packet=decision_packet,
+        return event_ack(
+            memory.request_intervention(
+                run_id=run_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                prompt=prompt,
+                intervention_kind=intervention_kind,
+                decision_packet=decision_packet,
+            )
         )
 
     @mcp.tool()
@@ -308,12 +325,14 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Record a human response and return the run to local execution."""
 
-        return memory.respond_intervention(
-            run_id=run_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            response=response,
-            reviewed_event_id=reviewed_event_id,
+        return event_ack(
+            memory.respond_intervention(
+                run_id=run_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                response=response,
+                reviewed_event_id=reviewed_event_id,
+            )
         )
 
     @mcp.tool()
@@ -339,13 +358,15 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Append an Integrator review decision for a submitted event."""
 
-        return memory.review_event(
-            event_id=event_id,
-            decision_status=decision_status,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            base_revision=base_revision,
-            decision_note=decision_note,
+        return event_ack(
+            memory.review_event(
+                event_id=event_id,
+                decision_status=decision_status,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                base_revision=base_revision,
+                decision_note=decision_note,
+            )
         )
 
     @mcp.tool()
@@ -358,12 +379,14 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Integrator-only accept decision."""
 
-        return memory.accept_event(
-            event_id=event_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            base_revision=base_revision,
-            decision_note=decision_note,
+        return event_ack(
+            memory.accept_event(
+                event_id=event_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                base_revision=base_revision,
+                decision_note=decision_note,
+            )
         )
 
     @mcp.tool()
@@ -376,12 +399,14 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
     ) -> dict[str, Any]:
         """Integrator-only reject decision."""
 
-        return memory.reject_event(
-            event_id=event_id,
-            actor_id=actor_id,
-            actor_role=actor_role,
-            base_revision=base_revision,
-            decision_note=decision_note,
+        return event_ack(
+            memory.reject_event(
+                event_id=event_id,
+                actor_id=actor_id,
+                actor_role=actor_role,
+                base_revision=base_revision,
+                decision_note=decision_note,
+            )
         )
 
     @mcp.tool()

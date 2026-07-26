@@ -12,6 +12,32 @@ from mcp.server.fastmcp.exceptions import ToolError
 from coordination_memory_mcp.server import build_mcp_server
 from coordination_memory_mcp.store import AssignmentStatus, CoordinationMemory
 
+EVENT_ACK_TOOLS = {
+    "append_event",
+    "submit_handoff",
+    "heartbeat_run",
+    "checkpoint_run",
+    "raise_attention",
+    "record_run_binding",
+    "request_intervention",
+    "respond_intervention",
+    "review_event",
+    "accept_event",
+    "reject_event",
+}
+EVENT_ACK_KEYS = {
+    "sequence",
+    "event_id",
+    "assignment_id",
+    "run_id",
+    "event_type",
+    "status",
+    "reviewed_event_id",
+    "assignment_revision",
+    "current_assignment_revision",
+    "created_at",
+}
+
 
 def open_memory(tmp_path: Path) -> CoordinationMemory:
     return CoordinationMemory(tmp_path / "coordination.sqlite3")
@@ -387,3 +413,275 @@ def test_review_discovery_mcp_tools_are_team_scoped_and_split_summary_from_detai
     _content, detail = asyncio.run(mcp.call_tool("get_event_detail", {"event_id": event["event_id"]}))
     assert detail["payload"] == {"summary": "MCP_REVIEW_PAYLOAD_SENTINEL" + "x" * 4096}
     assert detail["current_assignment_revision"] == event["assignment_revision"]
+
+
+def test_event_ack_mcp_tools_return_exact_compact_acknowledgements(tmp_path: Path) -> None:
+    """Returning a full event, run detail, or an unwrapped decision must fail this test."""
+    memory = open_memory(tmp_path)
+    assignment = memory.create_assignment(
+        assignment_id="event-ack-mcp",
+        title="Exercise event acknowledgement tools",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claimed = memory.claim_assignment(
+        assignment_id=assignment["assignment_id"],
+        actor_id="event-agent",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    run_id = claimed["active_run_id"]
+    mcp = build_mcp_server(memory)
+    acknowledgements: dict[str, dict[str, object]] = {}
+
+    def call(name: str, arguments: dict[str, object]) -> dict[str, object]:
+        _content, structured = asyncio.run(mcp.call_tool(name, arguments))
+        assert set(structured) == EVENT_ACK_KEYS
+        assert {
+            "payload",
+            "actor_id",
+            "actor_role",
+            "safety_label",
+            "metadata",
+            "run",
+            "events",
+        }.isdisjoint(structured)
+        acknowledgements[name] = structured
+        return structured
+
+    append_ack = call(
+        "append_event",
+        {
+            "assignment_id": assignment["assignment_id"],
+            "event_type": "progress_report",
+            "status": "observed",
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "base_revision": claimed["revision"],
+            "payload": {"summary": "initial progress"},
+        },
+    )
+    heartbeat_ack = call(
+        "heartbeat_run",
+        {
+            "run_id": run_id,
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "summary": "still working",
+        },
+    )
+
+    checkpoint_arguments = {
+        "run_id": run_id,
+        "actor_id": "event-agent",
+        "actor_role": "agent",
+        "client_update_id": "checkpoint-update-1",
+        "source_event_sequence": heartbeat_ack["sequence"],
+        "brief": {
+            "schema_version": 1,
+            "current_goal": "Return compact event acknowledgements",
+            "current_stage": "implementing",
+            "recent_progress": ["Added actual MCP coverage"],
+            "decisions_and_risks": [],
+            "human_intervention": {"needed": False, "blocking": False},
+            "next_steps": ["Wrap event-producing writes"],
+            "context_refs": ["task-4"],
+        },
+    }
+    count_before_checkpoint = len(memory.get_run_detail(run_id)["events"])
+    checkpoint_ack = call("checkpoint_run", checkpoint_arguments)
+    count_after_checkpoint = len(memory.get_run_detail(run_id)["events"])
+    checkpoint_replay = call("checkpoint_run", checkpoint_arguments)
+    assert checkpoint_replay == checkpoint_ack
+    assert count_after_checkpoint == count_before_checkpoint + 1
+    assert len(memory.get_run_detail(run_id)["events"]) == count_after_checkpoint
+
+    append_after_checkpoint = call(
+        "append_event",
+        {
+            "assignment_id": assignment["assignment_id"],
+            "event_type": "progress_report",
+            "status": "observed",
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "base_revision": append_ack["current_assignment_revision"],
+            "payload": {"summary": "advanced after checkpoint"},
+        },
+    )
+    count_before_late_checkpoint_replay = len(memory.get_run_detail(run_id)["events"])
+    checkpoint_late_replay = call("checkpoint_run", checkpoint_arguments)
+    assert {
+        key: value
+        for key, value in checkpoint_late_replay.items()
+        if key != "current_assignment_revision"
+    } == {
+        key: value for key, value in checkpoint_ack.items() if key != "current_assignment_revision"
+    }
+    assert (
+        checkpoint_late_replay["current_assignment_revision"]
+        == (append_after_checkpoint["current_assignment_revision"])
+    )
+    assert len(memory.get_run_detail(run_id)["events"]) == count_before_late_checkpoint_replay
+
+    attention_arguments = {
+        "run_id": run_id,
+        "actor_id": "event-agent",
+        "actor_role": "agent",
+        "client_update_id": "attention-update-1",
+        "level": "yellow",
+        "target": "human",
+        "dedupe_key": "event-ack-risk",
+        "reason_code": "needs_review",
+        "why_now": "The response boundary changed",
+        "recommended_action": "Review the compact acknowledgement",
+        "source_event_ids": [checkpoint_ack["event_id"]],
+    }
+    count_before_attention = len(memory.get_run_detail(run_id)["events"])
+    attention_ack = call("raise_attention", attention_arguments)
+    count_after_attention = len(memory.get_run_detail(run_id)["events"])
+    attention_replay = call("raise_attention", attention_arguments)
+    assert attention_replay == attention_ack
+    assert count_after_attention == count_before_attention + 1
+    assert len(memory.get_run_detail(run_id)["events"]) == count_after_attention
+
+    append_after_attention = call(
+        "append_event",
+        {
+            "assignment_id": assignment["assignment_id"],
+            "event_type": "progress_report",
+            "status": "observed",
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "base_revision": append_after_checkpoint["current_assignment_revision"],
+            "payload": {"summary": "advanced after attention"},
+        },
+    )
+    count_before_late_attention_replay = len(memory.get_run_detail(run_id)["events"])
+    attention_late_replay = call("raise_attention", attention_arguments)
+    assert {
+        key: value
+        for key, value in attention_late_replay.items()
+        if key != "current_assignment_revision"
+    } == {
+        key: value for key, value in attention_ack.items() if key != "current_assignment_revision"
+    }
+    assert (
+        attention_late_replay["current_assignment_revision"]
+        == (append_after_attention["current_assignment_revision"])
+    )
+    assert len(memory.get_run_detail(run_id)["events"]) == count_before_late_attention_replay
+
+    call(
+        "record_run_binding",
+        {
+            "run_id": run_id,
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "binding_patch": {"cursor": "turn-9"},
+            "event_payload": {"reason": "sync"},
+        },
+    )
+    request_ack = call(
+        "request_intervention",
+        {
+            "run_id": run_id,
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "prompt": "Choose a response",
+            "intervention_kind": "decision",
+            "decision_packet": {"options": ["continue", "stop"]},
+        },
+    )
+    call(
+        "respond_intervention",
+        {
+            "run_id": run_id,
+            "actor_id": "integrator",
+            "actor_role": "human",
+            "response": "continue",
+            "reviewed_event_id": request_ack["event_id"],
+        },
+    )
+    call(
+        "submit_handoff",
+        {
+            "assignment_id": assignment["assignment_id"],
+            "actor_id": "event-agent",
+            "actor_role": "agent",
+            "base_revision": append_after_attention["current_assignment_revision"],
+            "payload": {"summary": "ready for review"},
+        },
+    )
+
+    def submitted_handoff(suffix: str) -> tuple[str, int]:
+        review_assignment = memory.create_assignment(
+            assignment_id=f"event-ack-{suffix}",
+            title=f"Event acknowledgement {suffix}",
+            actor_id="integrator",
+            actor_role="integrator",
+            base_revision=0,
+        )
+        review_claim = memory.claim_assignment(
+            assignment_id=review_assignment["assignment_id"],
+            actor_id=f"agent-{suffix}",
+            actor_role="agent",
+            base_revision=review_assignment["revision"],
+        )
+        handoff = memory.submit_handoff(
+            assignment_id=review_assignment["assignment_id"],
+            actor_id=f"agent-{suffix}",
+            actor_role="agent",
+            base_revision=review_claim["revision"],
+            payload={"summary": f"handoff {suffix}"},
+        )
+        return handoff["event_id"], handoff["assignment_revision"]
+
+    for tool_name, extra in (
+        ("review_event", {"decision_status": "needs_fix"}),
+        ("accept_event", {}),
+        ("reject_event", {}),
+    ):
+        event_id, base_revision = submitted_handoff(tool_name)
+        call(
+            tool_name,
+            {
+                "event_id": event_id,
+                "actor_id": "integrator",
+                "actor_role": "integrator",
+                "base_revision": base_revision,
+                "decision_note": f"decision via {tool_name}",
+                **extra,
+            },
+        )
+
+    assert set(acknowledgements) == EVENT_ACK_TOOLS
+
+
+def test_claim_assignment_mcp_response_remains_a_domain_object(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    assignment = memory.create_assignment(
+        assignment_id="claim-not-event-ack",
+        title="Claim response stays complete",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    mcp = build_mcp_server(memory)
+
+    _content, claimed = asyncio.run(
+        mcp.call_tool(
+            "claim_assignment",
+            {
+                "assignment_id": assignment["assignment_id"],
+                "actor_id": "claim-agent",
+                "actor_role": "agent",
+                "base_revision": assignment["revision"],
+            },
+        )
+    )
+
+    assert claimed["assignment_id"] == assignment["assignment_id"]
+    assert claimed["active_run_id"].startswith("run_")
+    assert "revision" in claimed
+    assert set(claimed) != EVENT_ACK_KEYS

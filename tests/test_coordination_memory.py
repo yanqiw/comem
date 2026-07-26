@@ -763,6 +763,85 @@ def test_claim_assignment_creates_active_run(tmp_path: Path) -> None:
     assert run["worktree_path"] == "/tmp/worktrees/long-task"
 
 
+def test_event_ack_preserves_historical_and_refreshes_current_assignment_revision(
+    tmp_path: Path,
+) -> None:
+    memory = open_memory(tmp_path)
+    assignment = memory.create_assignment(
+        assignment_id="event-ack-task",
+        title="Event acknowledgement task",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    original_event = memory.append_event(
+        assignment_id=assignment["assignment_id"],
+        event_type="evidence_report",
+        status="observed",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=assignment["revision"],
+        payload={"summary": "original"},
+    )
+    original_event_before_projection = original_event.copy()
+    memory.append_event(
+        assignment_id=assignment["assignment_id"],
+        event_type="progress_report",
+        status="observed",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=original_event["assignment_revision"],
+        payload={"summary": "later"},
+    )
+
+    ack = memory.project_event_ack(original_event)
+
+    assert set(ack) == {
+        "sequence",
+        "event_id",
+        "assignment_id",
+        "run_id",
+        "event_type",
+        "status",
+        "reviewed_event_id",
+        "assignment_revision",
+        "current_assignment_revision",
+        "created_at",
+    }
+    assert ack["assignment_revision"] == original_event["assignment_revision"]
+    assert ack["current_assignment_revision"] == 3
+    assert original_event == original_event_before_projection
+
+
+def test_event_ack_projects_nullable_references_for_contract_event(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    memory.create_acceptance_contract(
+        contract_id="contract-event-ack",
+        title="Contract event acknowledgement",
+        goal_statement="Keep non-assignment event references nullable",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    contract_event = memory.get_contract_detail("contract-event-ack")["events"][0]
+    detailed_event = memory.get_event_detail(contract_event["event_id"])
+
+    ack = memory.project_event_ack(detailed_event)
+
+    assert ack == {
+        "sequence": detailed_event["sequence"],
+        "event_id": detailed_event["event_id"],
+        "assignment_id": None,
+        "run_id": None,
+        "event_type": "contract_created",
+        "status": "proposed",
+        "reviewed_event_id": None,
+        "assignment_revision": None,
+        "current_assignment_revision": None,
+        "created_at": detailed_event["created_at"],
+    }
+
+
 def test_record_run_binding_updates_metadata_and_appends_event(tmp_path: Path) -> None:
     memory = open_memory(tmp_path)
     assignment = memory.create_assignment(
@@ -781,7 +860,7 @@ def test_record_run_binding_updates_metadata_and_appends_event(tmp_path: Path) -
         session_ref="thread-1",
     )
 
-    run = memory.record_run_binding(
+    event = memory.record_run_binding(
         run_id=claimed["active_run_id"],
         actor_id="codex-worker",
         actor_role="agent",
@@ -795,10 +874,21 @@ def test_record_run_binding_updates_metadata_and_appends_event(tmp_path: Path) -
         event_payload={"summary": "fake adapter bound"},
     )
 
+    assert event["event_type"] == "run_binding_recorded"
+    assert event["payload"] == {
+        "binding_patch": {
+            "adapter": {"kind": "fake_codex", "version": "test"},
+            "communication_cursor": {
+                "last_command_id": "cmd_start_assignment_binding-task_rev2_attempt1",
+                "last_seen_turn_id": "turn-1",
+            },
+        },
+        "event_payload": {"summary": "fake adapter bound"},
+    }
+    run = memory.get_run_detail(claimed["active_run_id"])
     assert run["metadata"]["adapter"]["kind"] == "fake_codex"
     assert run["metadata"]["communication_cursor"]["last_seen_turn_id"] == "turn-1"
-    assert run["events"][-1]["event_type"] == "run_binding_recorded"
-    assert run["events"][-1]["status"] == "observed"
+    assert run["events"][-1] == event
 
 
 def test_agent_record_run_binding_rejects_another_actor_run(tmp_path: Path) -> None:
@@ -842,15 +932,17 @@ def test_integrator_can_record_run_binding_for_active_run(tmp_path: Path) -> Non
         base_revision=assignment["revision"],
     )
 
-    run = memory.record_run_binding(
+    event = memory.record_run_binding(
         run_id=claimed["active_run_id"],
         actor_id="integrator",
         actor_role="integrator",
         binding_patch={"communication_cursor": {"last_loop_check_at": "2026-07-05T00:00:00+00:00"}},
     )
 
-    assert (
-        run["metadata"]["communication_cursor"]["last_loop_check_at"] == "2026-07-05T00:00:00+00:00"
+    assert event["event_type"] == "run_binding_recorded"
+    run = memory.get_run_detail(claimed["active_run_id"])
+    assert run["metadata"]["communication_cursor"]["last_loop_check_at"] == (
+        "2026-07-05T00:00:00+00:00"
     )
 
 
