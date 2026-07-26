@@ -117,11 +117,24 @@ def test_init_documents_compact_team_board_contract(tmp_path) -> None:
     ]
     for generated_file in generated:
         text = generated_file.read_text()
+        normalized = " ".join(text.split())
         assert "`get_workspace_detail`" in text
         assert "required `team_id`" in text
         assert "`list_pending_reviews`" in text
         assert "`get_event_detail`" in text
         assert "compact acknowledgement" in text
+        assert (
+            "Only these eleven Ack tools return a compact acknowledgement without a "
+            "payload echo: `append_event`, `submit_handoff`, `heartbeat_run`, "
+            "`checkpoint_run`, `raise_attention`, `record_run_binding`, "
+            "`request_intervention`, `respond_intervention`, `review_event`, "
+            "`accept_event`, and `reject_event`."
+        ) in normalized
+        assert (
+            "`claim_assignment` and actor/workspace/team/assignment/contract mutations "
+            "retain their existing responses; keep using `active_run_id` from "
+            "`claim_assignment`."
+        ) in normalized
         assert "returns only `assignment_id`, `title`, and `status`" in text
         assert "one exact status" in text
         for status in ("accepted", "rejected", "cancelled", "superseded"):

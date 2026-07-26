@@ -308,9 +308,7 @@ class CoordinationMemory:
         assignment_counts: dict[str, dict[str, int]] = {}
         for row in assignment_rows:
             workspace_id = self._display_workspace_id(row["workspace_id"])
-            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row[
-                "status_count"
-            ]
+            assignment_counts.setdefault(workspace_id, {})[row["status"]] = row["status_count"]
             if workspace_id not in workspaces_by_id:
                 workspaces_by_id[workspace_id] = self._inferred_workspace(workspace_id)
 
@@ -576,9 +574,9 @@ class CoordinationMemory:
         assignment_counts: dict[str, int] = {}
         team_assignment_counts: dict[str, dict[str, int]] = {}
         for row in assignment_count_rows:
-            assignment_counts[row["status"]] = assignment_counts.get(row["status"], 0) + row[
-                "status_count"
-            ]
+            assignment_counts[row["status"]] = (
+                assignment_counts.get(row["status"], 0) + row["status_count"]
+            )
             team_assignment_counts.setdefault(row["team_id"], {})[row["status"]] = row[
                 "status_count"
             ]
@@ -1299,7 +1297,7 @@ class CoordinationMemory:
             rows = conn.execute(
                 """
                 select e.*
-                from events e
+                from events e indexed by idx_events_team_type_sequence
                 join assignments a on a.assignment_id = e.assignment_id
                 where e.team_id = ?
                   and e.event_type in ('attention_raised', 'intervention_requested')
@@ -1556,7 +1554,7 @@ class CoordinationMemory:
                        e.actor_id,
                        a.revision as current_assignment_revision,
                        e.created_at
-                from events e
+                from events e indexed by idx_events_team_type_status_created
                 join assignments a on a.assignment_id = e.assignment_id
                 where e.team_id = ?
                   and e.status in ({status_placeholders})
@@ -3450,6 +3448,42 @@ class CoordinationMemory:
             self._ensure_core_columns(conn)
             conn.execute(
                 """
+                create index if not exists idx_teams_workspace_team
+                on teams(workspace_id, team_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_assignments_workspace_status
+                on assignments(workspace_id, status)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_assignments_workspace_team_status
+                on assignments(workspace_id, team_id, status)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_assignments_team_status_priority_created
+                on assignments(team_id, status, priority desc, created_at, assignment_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_assignments_team_detail
+                on assignments(team_id, assignment_id, status, active_run_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_runs_team_detail
+                on runs(team_id, run_id, status)
+                """
+            )
+            conn.execute(
+                """
                 create index if not exists idx_events_team_created
                 on events(team_id, created_at)
                 """
@@ -3476,6 +3510,54 @@ class CoordinationMemory:
                 """
                 create index if not exists idx_events_reviewed
                 on events(reviewed_event_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_events_team_type_status_created
+                on events(team_id, event_type, status, created_at, sequence)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_events_team_type_sequence
+                on events(team_id, event_type, sequence)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_events_reviewed_status
+                on events(reviewed_event_id, status)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_acceptance_contracts_team_created
+                on acceptance_contracts(team_id, created_at, contract_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_acceptance_contracts_team_status_contract
+                on acceptance_contracts(team_id, status, contract_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_contract_invariants_contract_invariant
+                on contract_invariants(contract_id, invariant_id)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_contract_verifications_contract_invariant_created
+                on contract_verifications(contract_id, invariant_id, created_at)
+                """
+            )
+            conn.execute(
+                """
+                create index if not exists idx_contract_deviations_contract_disposition_status
+                on contract_deviations(contract_id, disposition, status)
                 """
             )
             self._ensure_default_records(conn)

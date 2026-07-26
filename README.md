@@ -267,10 +267,17 @@ a specific ID from a compact read, use `get_event_detail`,
 `get_assignment_detail`, `get_run_detail`, or `get_contract_detail` for full
 detail.
 
-Event-producing writes return a compact acknowledgement without a payload echo:
-`sequence`, `event_id`, `assignment_id`, `run_id`, `event_type`, `status`,
-`reviewed_event_id`, `assignment_revision`, `current_assignment_revision`, and
-`created_at`.
+Only these eleven Ack tools return a compact acknowledgement without a payload
+echo: `append_event`, `submit_handoff`, `heartbeat_run`, `checkpoint_run`,
+`raise_attention`, `record_run_binding`, `request_intervention`,
+`respond_intervention`, `review_event`, `accept_event`, and `reject_event`. The
+acknowledgement contains `sequence`, `event_id`, `assignment_id`, `run_id`,
+`event_type`, `status`, `reviewed_event_id`, `assignment_revision`,
+`current_assignment_revision`, and `created_at`.
+
+`claim_assignment` and actor/workspace/team/assignment/contract mutations retain
+their existing responses. In particular, keep using `active_run_id` from the
+full `claim_assignment` response.
 
 **Acceptance contracts**
 
@@ -390,9 +397,9 @@ available as JSON:
 
 ## Accepted projection (export)
 
-`get_snapshot` returns the accepted read model derived from the store — only events
-an integrator accepted. `export_git_projection` writes (integrator-only) to a
-directory you choose:
+MCP `get_snapshot(team_id)` returns the compact accepted-state view for one exact
+team. `export_git_projection` instead writes the full global durable snapshot
+(integrator-only) to a directory you choose:
 
 ```json
 { "output_dir": "/tmp/coordination-projection", "actor_role": "integrator" }

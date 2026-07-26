@@ -18,10 +18,14 @@ This repository uses the coordination-memory MCP server. Follow the
   `get_team_board.status` is an optional, one exact status filter; omitting it
   excludes `accepted`, `rejected`, `cancelled`, and `superseded`. Call
   `get_assignment_detail` for the full task contract.
-- Event-producing writes return a compact acknowledgement without a payload
-  echo: `sequence`, `event_id`, `assignment_id`, `run_id`, `event_type`,
-  `status`, `reviewed_event_id`, `assignment_revision`,
-  `current_assignment_revision`, and `created_at`.
+- Only these eleven Ack tools return a compact acknowledgement without a
+  payload echo: `append_event`, `submit_handoff`, `heartbeat_run`,
+  `checkpoint_run`, `raise_attention`, `record_run_binding`,
+  `request_intervention`, `respond_intervention`, `review_event`,
+  `accept_event`, and `reject_event`.
+- `claim_assignment` and actor/workspace/team/assignment/contract mutations
+  retain their existing responses; keep using `active_run_id` from
+  `claim_assignment`.
 - For loop-dispatched work, read `metadata.context_refs`, obey `allowed_paths`
   and `acceptance_criteria`, use `metadata.session_bind.target_actor_id` as the
   intended worker binding before any run exists, and keep run communication

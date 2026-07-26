@@ -51,10 +51,14 @@ one exact status; by default it omits `accepted`, `rejected`, `cancelled`, and
    There is no pagination for these compact reads.
 4. Use `get_event_detail`, `get_assignment_detail`, `get_run_detail`, or
    `get_contract_detail` only after choosing a specific ID from a compact read.
-5. Event-producing writes return a compact acknowledgement without a payload
-   echo. Its ten fields are `sequence`, `event_id`, `assignment_id`, `run_id`,
-   `event_type`, `status`, `reviewed_event_id`, `assignment_revision`,
-   `current_assignment_revision`, and `created_at`.
+5. Only these eleven Ack tools return a compact acknowledgement without a
+   payload echo: `append_event`, `submit_handoff`, `heartbeat_run`,
+   `checkpoint_run`, `raise_attention`, `record_run_binding`,
+   `request_intervention`, `respond_intervention`, `review_event`,
+   `accept_event`, and `reject_event`.
+6. `claim_assignment` and actor/workspace/team/assignment/contract mutations
+   retain their existing responses; keep using `active_run_id` from
+   `claim_assignment`.
 
 `get_team_board.status` remains one exact optional status. Omitting it excludes
 `accepted`, `rejected`, `cancelled`, and `superseded` assignments.

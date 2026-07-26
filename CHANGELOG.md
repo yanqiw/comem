@@ -12,8 +12,13 @@ release `vMAJOR.MINOR.PATCH`, which triggers the build-and-publish workflow.
   lists now return compact responses. High-volume reads require one exact
   `team_id`; discover a workspace, inspect its teams, and select the team first.
 - **Breaking:** `get_event_detail(event_id)` is the explicit full-event detail
-  read. Event-producing writes now return a compact ten-field acknowledgement
-  without a payload echo.
+  read. Exactly eleven Ack tools now return a compact ten-field acknowledgement
+  without a payload echo: `append_event`, `submit_handoff`, `heartbeat_run`,
+  `checkpoint_run`, `raise_attention`, `record_run_binding`,
+  `request_intervention`, `respond_intervention`, `review_event`,
+  `accept_event`, and `reject_event`. `claim_assignment` and
+  actor/workspace/team/assignment/contract mutations retain their existing
+  responses, including `active_run_id` in the full claim response.
 - **Breaking:** `get_team_board` now returns a compact flat assignment list and
   accepts one exact status filter. The default omits accepted, rejected,
   cancelled, and superseded assignments; use `get_assignment_detail` for full

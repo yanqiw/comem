@@ -389,9 +389,7 @@ def test_review_discovery_mcp_tools_are_team_scoped_and_split_summary_from_detai
     with pytest.raises(ToolError, match="Input should be"):
         asyncio.run(mcp.call_tool("list_pending_reviews", {"team_id": ["team-a"]}))
 
-    _content, compact = asyncio.run(
-        mcp.call_tool("list_pending_reviews", {"team_id": "team-a"})
-    )
+    _content, compact = asyncio.run(mcp.call_tool("list_pending_reviews", {"team_id": "team-a"}))
     assert compact == {
         "team_id": "team-a",
         "reviews": [
@@ -410,7 +408,9 @@ def test_review_discovery_mcp_tools_are_team_scoped_and_split_summary_from_detai
     }
     assert "MCP_REVIEW_PAYLOAD_SENTINEL" not in str(compact)
 
-    _content, detail = asyncio.run(mcp.call_tool("get_event_detail", {"event_id": event["event_id"]}))
+    _content, detail = asyncio.run(
+        mcp.call_tool("get_event_detail", {"event_id": event["event_id"]})
+    )
     assert detail["payload"] == {"summary": "MCP_REVIEW_PAYLOAD_SENTINEL" + "x" * 4096}
     assert detail["current_assignment_revision"] == event["assignment_revision"]
 
@@ -685,3 +685,163 @@ def test_claim_assignment_mcp_response_remains_a_domain_object(tmp_path: Path) -
     assert claimed["active_run_id"].startswith("run_")
     assert "revision" in claimed
     assert set(claimed) != EVENT_ACK_KEYS
+
+
+def test_assignment_and_run_detail_mcp_tools_preserve_full_sentinels(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    sentinel = "FULL_DETAIL_SENTINEL_" + "x" * 4096
+    assignment = memory.create_assignment(
+        assignment_id="full-detail-assignment",
+        title="Full detail assignment",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        allowed_paths=[f"src/{sentinel}"],
+        acceptance_criteria=[sentinel],
+        metadata={"detail": sentinel},
+    )
+    claimed = memory.claim_assignment(
+        assignment_id=assignment["assignment_id"],
+        actor_id="detail-agent",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+        session_kind="codex_thread",
+        session_ref=sentinel,
+    )
+    run_id = claimed["active_run_id"]
+    binding_event = memory.record_run_binding(
+        run_id=run_id,
+        actor_id="detail-agent",
+        actor_role="agent",
+        binding_patch={"detail": sentinel},
+        event_payload={"detail": sentinel},
+    )
+    payload_event = memory.append_event(
+        assignment_id=assignment["assignment_id"],
+        event_type="evidence_report",
+        status="observed",
+        actor_id="detail-agent",
+        actor_role="agent",
+        base_revision=claimed["revision"],
+        payload={"detail": sentinel},
+    )
+    mcp = build_mcp_server(memory)
+
+    _content, assignment_detail = asyncio.run(
+        mcp.call_tool(
+            "get_assignment_detail",
+            {"assignment_id": assignment["assignment_id"]},
+        )
+    )
+    _content, run_detail = asyncio.run(mcp.call_tool("get_run_detail", {"run_id": run_id}))
+
+    assert assignment_detail["assignment"]["allowed_paths"] == [f"src/{sentinel}"]
+    assert assignment_detail["assignment"]["acceptance_criteria"] == [sentinel]
+    assert assignment_detail["assignment"]["metadata"] == {"detail": sentinel}
+    assert assignment_detail["runs"][0]["session_ref"] == sentinel
+    assert assignment_detail["runs"][0]["metadata"] == {"detail": sentinel}
+    assignment_events = {event["event_id"]: event for event in assignment_detail["events"]}
+    assert assignment_events[binding_event["event_id"]]["payload"]["event_payload"] == {
+        "detail": sentinel
+    }
+    assert assignment_events[payload_event["event_id"]]["payload"] == {"detail": sentinel}
+
+    assert run_detail["session_ref"] == sentinel
+    assert run_detail["metadata"] == {"detail": sentinel}
+    run_events = {event["event_id"]: event for event in run_detail["events"]}
+    assert run_events[binding_event["event_id"]]["payload"]["binding_patch"] == {"detail": sentinel}
+    assert run_events[payload_event["event_id"]]["payload"] == {"detail": sentinel}
+
+
+def test_contract_detail_mcp_tool_preserves_full_governance_detail(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    sentinel = "FULL_CONTRACT_DETAIL_SENTINEL_" + "x" * 4096
+    contract = memory.create_acceptance_contract(
+        contract_id="full-detail-contract",
+        title="Full detail contract",
+        goal_statement=sentinel,
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        metadata={"detail": sentinel},
+    )
+    contract = memory.add_invariant(
+        contract_id=contract["contract_id"],
+        key="full-detail-invariant",
+        description=sentinel,
+        probe_kind="command",
+        probe_spec={"detail": sentinel},
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=contract["revision"],
+        is_negative=True,
+        is_second_instance=True,
+    )
+    contract = memory.raise_deviation(
+        contract_id=contract["contract_id"],
+        title="Full detail deviation",
+        description=sentinel,
+        disposition="acceptable_this_phase",
+        actor_id="detail-agent",
+        actor_role="agent",
+        base_revision=contract["revision"],
+    )
+    contract = memory.seal_contract(
+        contract_id=contract["contract_id"],
+        acceptor_actor_id="detail-acceptor",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=contract["revision"],
+    )
+    memory.report_verification(
+        contract_id=contract["contract_id"],
+        invariant_key="full-detail-invariant",
+        outcome="passed",
+        actor_id="detail-verifier",
+        actor_role="agent",
+        evidence={"detail": sentinel},
+    )
+    mcp = build_mcp_server(memory)
+
+    _content, detail = asyncio.run(
+        mcp.call_tool(
+            "get_contract_detail",
+            {"contract_id": contract["contract_id"]},
+        )
+    )
+
+    assert detail["contract"]["goal_statement"] == sentinel
+    assert detail["contract"]["metadata"] == {"detail": sentinel}
+    assert len(detail["invariants"]) == 1
+    invariant = detail["invariants"][0]
+    assert set(invariant) == {
+        "invariant_id",
+        "key",
+        "description",
+        "probe_kind",
+        "probe_spec",
+        "required",
+        "is_negative",
+        "is_second_instance",
+    }
+    assert invariant["key"] == "full-detail-invariant"
+    assert invariant["description"] == sentinel
+    assert invariant["probe_kind"] == "command"
+    assert invariant["probe_spec"] == {"detail": sentinel}
+    assert invariant["required"] is True
+    assert invariant["is_negative"] is True
+    assert invariant["is_second_instance"] is True
+    assert detail["deviations"][0]["description"] == sentinel
+    assert detail["deviations"][0]["disposition"] == "acceptable_this_phase"
+    assert detail["verifications"][0]["invariant_key"] == "full-detail-invariant"
+    assert detail["verifications"][0]["outcome"] == "passed"
+    assert detail["latest_verifications"] == {"full-detail-invariant": "passed"}
+    event_types = [event["event_type"] for event in detail["events"]]
+    assert event_types == [
+        "contract_created",
+        "invariant_added",
+        "deviation_raised",
+        "contract_sealed",
+        "verification_reported",
+    ]
+    assert detail["events"][0]["payload"]["goal_statement"] == sentinel

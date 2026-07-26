@@ -24,6 +24,16 @@ def open_memory(tmp_path: Path) -> CoordinationMemory:
     return CoordinationMemory(tmp_path / "coordination.sqlite3")
 
 
+def explain_query_plan(
+    memory: CoordinationMemory,
+    query: str,
+    parameters: tuple[object, ...] = (),
+) -> str:
+    with sqlite3.connect(memory.db_path) as conn:
+        rows = conn.execute(f"explain query plan {query}", parameters).fetchall()
+    return " | ".join(row[3] for row in rows)
+
+
 class QueryCountingCoordinationMemory(CoordinationMemory):
     def __init__(self, db_path: Path) -> None:
         self.select_count = 0
@@ -50,6 +60,213 @@ DEFAULT_COMPACT_STATUSES = {
     "needs_fix",
     "blocked",
 }
+
+
+def test_compact_query_plans_use_supporting_indexes(tmp_path: Path) -> None:
+    """Dropping a compact-read index must expose its table scan in EXPLAIN."""
+    memory = open_memory(tmp_path)
+    CoordinationMemory(memory.db_path)
+
+    plans = {
+        "workspace assignment counts": (
+            explain_query_plan(
+                memory,
+                """
+                select workspace_id, status, count(*)
+                from assignments
+                group by workspace_id, status
+                """,
+            ),
+            {"idx_assignments_workspace_status"},
+        ),
+        "workspace team assignment counts": (
+            explain_query_plan(
+                memory,
+                """
+                select team_id, status, count(*)
+                from assignments
+                where workspace_id = ?
+                group by team_id, status
+                """,
+                ("workspace-a",),
+            ),
+            {"idx_assignments_workspace_team_status"},
+        ),
+        "workspace teams": (
+            explain_query_plan(
+                memory,
+                """
+                select team_id, name, status, phase_key
+                from teams
+                where workspace_id = ?
+                order by team_id
+                """,
+                ("workspace-a",),
+            ),
+            {"idx_teams_workspace_team"},
+        ),
+        "team board": (
+            explain_query_plan(
+                memory,
+                """
+                select assignment_id, title, status
+                from assignments
+                where team_id = ? and status = ?
+                order by priority desc, created_at, assignment_id
+                """,
+                ("team-a", "ready"),
+            ),
+            {"idx_assignments_team_status_priority_created"},
+        ),
+        "attention assignments": (
+            explain_query_plan(
+                memory,
+                """
+                select assignment_id, status, active_run_id
+                from assignments
+                where team_id = ?
+                """,
+                ("team-a",),
+            ),
+            {"idx_assignments_team_detail"},
+        ),
+        "attention runs": (
+            explain_query_plan(
+                memory,
+                "select run_id, status from runs where team_id = ?",
+                ("team-a",),
+            ),
+            {"idx_runs_team_detail"},
+        ),
+        "pending reviews": (
+            explain_query_plan(
+                memory,
+                """
+                select e.event_id, e.assignment_id, a.title, e.run_id,
+                       e.event_type, e.status, e.actor_id, a.revision, e.created_at
+                from events e indexed by idx_events_team_type_status_created
+                join assignments a on a.assignment_id = e.assignment_id
+                where e.team_id = ?
+                  and e.status in ('observed', 'completed_gate_passed')
+                  and e.event_type in ('evidence_report', 'handoff_submitted')
+                  and not exists (
+                      select 1 from events decision
+                      where decision.reviewed_event_id = e.event_id
+                        and decision.status in (
+                            'integrator_accepted', 'integrator_rejected', 'needs_fix'
+                        )
+                  )
+                order by e.created_at, e.sequence
+                """,
+                ("team-a",),
+            ),
+            {
+                "idx_events_team_type_status_created",
+                "idx_events_reviewed_status",
+            },
+        ),
+        "attention events": (
+            explain_query_plan(
+                memory,
+                """
+                select e.*
+                from events e indexed by idx_events_team_type_sequence
+                join assignments a on a.assignment_id = e.assignment_id
+                where e.team_id = ?
+                  and e.event_type in ('attention_raised', 'intervention_requested')
+                order by e.sequence
+                """,
+                ("team-a",),
+            ),
+            {"idx_events_team_type_sequence"},
+        ),
+        "accepted assignment snapshot": (
+            explain_query_plan(
+                memory,
+                """
+                select a.assignment_id, a.title, a.revision,
+                       json_extract(d.payload_json, '$.reviewed_event.event_id'),
+                       d.actor_id, d.created_at
+                from events d
+                join assignments a
+                  on a.assignment_id = json_extract(
+                      d.payload_json, '$.reviewed_event.assignment_id'
+                  )
+                where d.team_id = ?
+                  and d.event_type = 'integrator_review'
+                  and d.status = 'integrator_accepted'
+                order by d.created_at, d.sequence
+                """,
+                ("team-a",),
+            ),
+            {"idx_events_team_type_status_created"},
+        ),
+        "compact contracts": (
+            explain_query_plan(
+                memory,
+                """
+                select contract_id, title, status, revision
+                from acceptance_contracts
+                where team_id = ?
+                order by created_at, contract_id
+                """,
+                ("team-a",),
+            ),
+            {"idx_acceptance_contracts_team_created"},
+        ),
+        "compact governance": (
+            explain_query_plan(
+                memory,
+                """
+                select c.contract_id, i.key, i.required, v.outcome
+                from acceptance_contracts c
+                join contract_invariants i on i.contract_id = c.contract_id
+                left join contract_verifications v
+                  on v.contract_id = c.contract_id
+                 and v.invariant_id = i.invariant_id
+                where c.team_id = ?
+                  and c.status in (
+                      'repair_ready', 'awaiting_acceptor', 'awaiting_human', 'verifying'
+                  )
+                order by c.contract_id, v.created_at, v.rowid
+                """,
+                ("team-a",),
+            ),
+            {
+                "idx_acceptance_contracts_team_status_contract",
+                "idx_contract_invariants_contract_invariant",
+                "idx_contract_verifications_contract_invariant_created",
+            },
+        ),
+        "compact blockers": (
+            explain_query_plan(
+                memory,
+                """
+                select distinct c.contract_id
+                from acceptance_contracts c
+                join contract_deviations d on d.contract_id = c.contract_id
+                where c.team_id = ?
+                  and c.status in (
+                      'repair_ready', 'awaiting_acceptor', 'awaiting_human', 'verifying'
+                  )
+                  and d.disposition = 'blocker'
+                  and d.status = 'open'
+                """,
+                ("team-a",),
+            ),
+            {
+                "idx_acceptance_contracts_team_status_contract",
+                "idx_contract_deviations_contract_disposition_status",
+            },
+        ),
+    }
+
+    failures = []
+    for query_name, (plan, expected_indexes) in plans.items():
+        missing = {index for index in expected_indexes if index not in plan}
+        if missing:
+            failures.append(f"{query_name} missing {sorted(missing)}: {plan}")
+    assert not failures, "\n".join(failures)
 
 
 def seed_assignment_status(
@@ -476,6 +693,96 @@ def test_list_workspaces_surfaces_blank_workspace_teams_as_unassigned(
     assert detail["workspace"]["workspace_id"] == "__unassigned__"
     assert detail["teams"][0]["team_id"] == "team-orphan"
     assert detail["assignments"][0]["workspace_id"] == "__unassigned__"
+
+
+def test_compact_workspaces_preserve_legacy_inference_and_unassigned_mapping(
+    tmp_path: Path,
+) -> None:
+    memory = open_memory(tmp_path)
+    timestamp = "2026-01-01T00:00:00+00:00"
+    with sqlite3.connect(memory.db_path) as conn:
+        conn.executemany(
+            """
+            insert into teams (
+                team_id, workspace_id, name, phase_key, owner_actor_id, status,
+                settings_json, created_at, updated_at
+            ) values (?, ?, ?, null, 'integrator', 'active', '{}', ?, ?)
+            """,
+            [
+                ("team-legacy-compact", "ws-legacy-compact", "Legacy Team", timestamp, timestamp),
+                ("team-unassigned-compact", "", "Unassigned Team", timestamp, timestamp),
+            ],
+        )
+        conn.executemany(
+            """
+            insert into assignments (
+                assignment_id, workspace_id, team_id, title, status, priority,
+                created_by_actor_id, active_run_id, revision, allowed_paths_json,
+                acceptance_criteria_json, metadata_json, created_at, updated_at,
+                completed_at, claimed_by, lease_expires_at
+            ) values (?, ?, ?, ?, 'ready', 0, 'integrator', null, 1,
+                      '[]', '[]', '{}', ?, ?, null, null, null)
+            """,
+            [
+                (
+                    "task-legacy-compact",
+                    "ws-legacy-compact",
+                    "team-legacy-compact",
+                    "Legacy task",
+                    timestamp,
+                    timestamp,
+                ),
+                (
+                    "task-unassigned-compact",
+                    "",
+                    "team-unassigned-compact",
+                    "Unassigned task",
+                    timestamp,
+                    timestamp,
+                ),
+            ],
+        )
+
+    listed = {item["workspace_id"]: item for item in memory.list_workspaces_compact()}
+    legacy = memory.get_workspace_detail_compact("ws-legacy-compact")
+    unassigned = memory.get_workspace_detail_compact("__unassigned__")
+
+    assert listed["ws-legacy-compact"] == {
+        "workspace_id": "ws-legacy-compact",
+        "name": "ws-legacy-compact",
+        "status": "active",
+        "team_count": 1,
+        "assignment_counts": {"ready": 1},
+        "assignment_total": 1,
+    }
+    assert legacy["workspace"] == {
+        "workspace_id": "ws-legacy-compact",
+        "name": "ws-legacy-compact",
+        "status": "active",
+        "repo_root": None,
+        "default_branch": None,
+    }
+    assert legacy["teams"][0]["team_id"] == "team-legacy-compact"
+    assert "" not in listed
+    assert listed["__unassigned__"] == {
+        "workspace_id": "__unassigned__",
+        "name": "Unassigned teams",
+        "status": "active",
+        "team_count": 1,
+        "assignment_counts": {"ready": 1},
+        "assignment_total": 1,
+    }
+    assert unassigned["workspace"] == {
+        "workspace_id": "__unassigned__",
+        "name": "Unassigned teams",
+        "status": "active",
+        "repo_root": None,
+        "default_branch": None,
+    }
+    assert unassigned["teams"][0]["team_id"] == "team-unassigned-compact"
+    assert "metadata" not in listed["__unassigned__"]
+    assert "metadata" not in unassigned["workspace"]
+    assert "virtual" not in json.dumps({"listed": listed, "detail": unassigned})
 
 
 def test_get_workspace_detail_returns_teams_and_assignments(tmp_path: Path) -> None:
@@ -2202,9 +2509,10 @@ def test_list_pending_reviews_compact_isolates_team_and_omits_event_payloads(
         "created_at",
     }
     assert review["event_id"] == events["team-a"]["event_id"]
-    assert review["current_assignment_revision"] == memory.get_assignment_detail(
-        review["assignment_id"]
-    )["assignment"]["revision"]
+    assert (
+        review["current_assignment_revision"]
+        == memory.get_assignment_detail(review["assignment_id"])["assignment"]["revision"]
+    )
     assert "TEAM_A_PAYLOAD_SENTINEL" not in json.dumps(result)
     assert "TEAM_B_PAYLOAD_SENTINEL" not in json.dumps(result)
     assert memory.list_pending_reviews_compact("empty") == {"team_id": "empty", "reviews": []}
@@ -2320,9 +2628,10 @@ def test_get_event_detail_retains_full_event_and_current_assignment_revision(
     assert detail["actor_role"] == "agent"
     assert detail["safety_label"] == "internal"
     assert detail["assignment_revision"] == event["assignment_revision"]
-    assert detail["current_assignment_revision"] == memory.get_assignment_detail(
-        assignment["assignment_id"]
-    )["assignment"]["revision"]
+    assert (
+        detail["current_assignment_revision"]
+        == memory.get_assignment_detail(assignment["assignment_id"])["assignment"]["revision"]
+    )
     assert detail["current_assignment_revision"] > detail["assignment_revision"]
 
     memory.create_acceptance_contract(
@@ -2676,10 +2985,7 @@ def test_compact_snapshot_open_governance_queries_do_not_scale_per_contract(
                           '[]', '{}', '2026-01-01T00:00:00+00:00',
                           '2026-01-01T00:00:00+00:00', null, null)
                 """,
-                [
-                    (f"open-{index:03d}", f"Open {index:03d}")
-                    for index in range(start, stop)
-                ],
+                [(f"open-{index:03d}", f"Open {index:03d}") for index in range(start, stop)],
             )
 
     insert_open_contracts(0, 1)
@@ -2694,9 +3000,7 @@ def test_compact_snapshot_open_governance_queries_do_not_scale_per_contract(
 
     assert set(one_contract["open_governance"]) == {"open-000"}
     assert len(many_contracts["open_governance"]) == 257
-    assert set(many_contracts["open_governance"]) == {
-        f"open-{index:03d}" for index in range(257)
-    }
+    assert set(many_contracts["open_governance"]) == {f"open-{index:03d}" for index in range(257)}
     assert many_contract_selects == one_contract_selects
 
 

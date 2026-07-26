@@ -891,6 +891,7 @@ def test_list_contracts_filters_by_team(tmp_path: Path) -> None:
 
 def test_compact_contracts_return_team_scoped_summaries(tmp_path: Path) -> None:
     memory = open_memory(tmp_path)
+    team_a_contract = None
     for team_id in ("team-a", "team-b"):
         memory.create_team(
             team_id=team_id,
@@ -907,6 +908,20 @@ def test_compact_contracts_return_team_scoped_summaries(tmp_path: Path) -> None:
             base_revision=0,
             team_id=team_id,
         )
+        if team_id == "team-a":
+            team_a_contract = created
+
+    assert team_a_contract is not None
+    team_a_contract = memory.add_invariant(
+        contract_id=team_a_contract["contract_id"],
+        key="team-a-revision-sentinel",
+        description="Advance team A independently of team B.",
+        probe_kind="command",
+        probe_spec={"ref": "tests/team-a-revision-sentinel"},
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=team_a_contract["revision"],
+    )
 
     listed = memory.list_contracts_compact("team-a")
 
@@ -917,7 +932,7 @@ def test_compact_contracts_return_team_scoped_summaries(tmp_path: Path) -> None:
                 "contract_id": "contract-a",
                 "title": "Contract A",
                 "status": "drafting",
-                "revision": created["revision"],
+                "revision": team_a_contract["revision"],
             }
         ],
     }
