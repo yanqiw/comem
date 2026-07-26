@@ -1297,7 +1297,7 @@ class CoordinationMemory:
             rows = conn.execute(
                 """
                 select e.*
-                from events e indexed by idx_events_team_type_sequence
+                from events e
                 join assignments a on a.assignment_id = e.assignment_id
                 where e.team_id = ?
                   and e.event_type in ('attention_raised', 'intervention_requested')
@@ -1554,7 +1554,7 @@ class CoordinationMemory:
                        e.actor_id,
                        a.revision as current_assignment_revision,
                        e.created_at
-                from events e indexed by idx_events_team_type_status_created
+                from events e
                 join assignments a on a.assignment_id = e.assignment_id
                 where e.team_id = ?
                   and e.status in ({status_placeholders})

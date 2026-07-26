@@ -63,7 +63,7 @@ DEFAULT_COMPACT_STATUSES = {
 
 
 def test_compact_query_plans_use_supporting_indexes(tmp_path: Path) -> None:
-    """Dropping a compact-read index must expose its table scan in EXPLAIN."""
+    """Compact queries must use indexes without forcing optional event-index names."""
     memory = open_memory(tmp_path)
     CoordinationMemory(memory.db_path)
 
@@ -144,7 +144,7 @@ def test_compact_query_plans_use_supporting_indexes(tmp_path: Path) -> None:
                 """
                 select e.event_id, e.assignment_id, a.title, e.run_id,
                        e.event_type, e.status, e.actor_id, a.revision, e.created_at
-                from events e indexed by idx_events_team_type_status_created
+                from events e
                 join assignments a on a.assignment_id = e.assignment_id
                 where e.team_id = ?
                   and e.status in ('observed', 'completed_gate_passed')
@@ -160,17 +160,14 @@ def test_compact_query_plans_use_supporting_indexes(tmp_path: Path) -> None:
                 """,
                 ("team-a",),
             ),
-            {
-                "idx_events_team_type_status_created",
-                "idx_events_reviewed_status",
-            },
+            set(),
         ),
         "attention events": (
             explain_query_plan(
                 memory,
                 """
                 select e.*
-                from events e indexed by idx_events_team_type_sequence
+                from events e
                 join assignments a on a.assignment_id = e.assignment_id
                 where e.team_id = ?
                   and e.event_type in ('attention_raised', 'intervention_requested')
@@ -178,7 +175,7 @@ def test_compact_query_plans_use_supporting_indexes(tmp_path: Path) -> None:
                 """,
                 ("team-a",),
             ),
-            {"idx_events_team_type_sequence"},
+            set(),
         ),
         "accepted assignment snapshot": (
             explain_query_plan(
@@ -267,6 +264,39 @@ def test_compact_query_plans_use_supporting_indexes(tmp_path: Path) -> None:
         if missing:
             failures.append(f"{query_name} missing {sorted(missing)}: {plan}")
     assert not failures, "\n".join(failures)
+
+    event_plan_failures = []
+    for query_name in ("pending reviews", "attention events"):
+        plan = plans[query_name][0]
+        if "SEARCH e USING" not in plan or "INDEX" not in plan or "SCAN e" in plan:
+            event_plan_failures.append(f"{query_name} must use an event index: {plan}")
+    assert not event_plan_failures, "\n".join(event_plan_failures)
+
+
+def test_readonly_compact_reads_support_pre_upgrade_event_indexes(tmp_path: Path) -> None:
+    """Hard-coding a new event index must not break pre-upgrade read-only databases."""
+    memory = open_memory(tmp_path)
+    with sqlite3.connect(memory.db_path) as conn:
+        conn.execute("drop index idx_events_team_type_status_created")
+        conn.execute("drop index idx_events_team_type_sequence")
+
+    readonly = CoordinationMemory.open_readonly(memory.db_path)
+
+    assert readonly.get_attention_board("default") == {
+        "team_id": "default",
+        "target": "human",
+        "counts": {"red": 0, "yellow": 0, "green": 0},
+        "items": [],
+        "digest": {
+            "interval_minutes": 60,
+            "channel": "product_inbox",
+            "group_by": ["owner", "project", "assignment"],
+        },
+    }
+    assert readonly.list_pending_reviews_compact("default") == {
+        "team_id": "default",
+        "reviews": [],
+    }
 
 
 def seed_assignment_status(
