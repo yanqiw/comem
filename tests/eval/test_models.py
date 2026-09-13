@@ -42,9 +42,7 @@ def test_manifest_is_frozen_strict_and_canonicalizes_sets() -> None:
     with pytest.raises(ValidationError, match="frozen"):
         manifest.trial_count = 9
     with pytest.raises(ValidationError, match="extra_forbidden"):
-        ExperimentManifest.model_validate(
-            {**manifest.model_dump(), "unregistered_setting": True}
-        )
+        ExperimentManifest.model_validate({**manifest.model_dump(), "unregistered_setting": True})
 
 
 def test_models_reject_numeric_strings() -> None:
@@ -77,15 +75,11 @@ def test_manifest_accepts_serialized_enums_and_collections() -> None:
 
 def test_manifest_rejects_duplicate_tasks_and_wrong_trial_count() -> None:
     manifest = valid_manifest()
-    benchmark = manifest.benchmark.model_copy(
-        update={"task_ids": ("task-a", "task-a")}
-    )
+    benchmark = manifest.benchmark.model_copy(update={"task_ids": ("task-a", "task-a")})
     with pytest.raises(ValidationError, match="task_ids must be unique"):
         BenchmarkRef.model_validate(benchmark.model_dump())
     with pytest.raises(ValidationError, match="trial_count must equal"):
-        ExperimentManifest.model_validate(
-            {**manifest.model_dump(), "trial_count": 5}
-        )
+        ExperimentManifest.model_validate({**manifest.model_dump(), "trial_count": 5})
 
 
 def test_budget_basis_controls_limit_fields() -> None:
@@ -118,7 +112,7 @@ def test_formal_and_pilot_require_three_trials() -> None:
                     "trials_per_task": 2,
                     "trial_count": 4,
                 }
-        )
+            )
 
 
 def valid_baseline_record() -> BaselineRecord:
@@ -176,9 +170,7 @@ def test_baseline_record_validates_data_granularity() -> None:
 
 def test_baseline_pass_at_1_is_bounded() -> None:
     with pytest.raises(ValidationError, match="less than or equal to 1"):
-        BaselineRecord.model_validate(
-            {**valid_baseline_record().model_dump(), "pass_at_1": 1.01}
-        )
+        BaselineRecord.model_validate({**valid_baseline_record().model_dump(), "pass_at_1": 1.01})
 
 
 def test_baseline_task_scores_reject_duplicate_keys_after_normalization() -> None:

@@ -20,9 +20,7 @@ from coordination_memory_mcp.eval.models import (
 from .factories import SHA_A, SHA_B, valid_baseline_record, valid_manifest
 
 
-def write_baseline_jsonl(
-    directory: Path, records: list[Any], name: str = "input.jsonl"
-) -> Path:
+def write_baseline_jsonl(directory: Path, records: list[Any], name: str = "input.jsonl") -> Path:
     path = directory / name
     path.write_text(
         "".join(record.model_dump_json() + "\n" for record in records), encoding="utf-8"
@@ -150,7 +148,7 @@ def test_sync_snapshot_fails_safely_when_another_writer_holds_version_claim(
 
 @pytest.mark.parametrize(
     "payload",
-    [b"", b"not json\n", b"{\"baseline_id\": \"missing fields\"}\n"],
+    [b"", b"not json\n", b'{"baseline_id": "missing fields"}\n'],
 )
 def test_sync_snapshot_rejects_invalid_sources_without_partial_directory(
     tmp_path: Path, payload: bytes
@@ -321,7 +319,9 @@ def test_execution_details_fail_closed(field: str, value: object, reason: str) -
     from coordination_memory_mcp.eval.baseline_registry import assess_baseline
 
     manifest = valid_manifest()
-    match = assess_baseline(record_matching_manifest(manifest).model_copy(update={field: value}), manifest)
+    match = assess_baseline(
+        record_matching_manifest(manifest).model_copy(update={field: value}), manifest
+    )
     assert (match.grade is ComparabilityGrade.C) == ("mismatch" in reason)
     assert reason in match.reasons
 
@@ -348,7 +348,9 @@ def test_budget_comparison_and_data_kind(tmp_path: Path) -> None:
     assert assess_baseline(record, manifest).comparison_kind.value == "aggregate_external"
     mismatched = record.model_copy(update={"limit_value": Decimal("999")})
     assert assess_baseline(mismatched, manifest).grade is ComparabilityGrade.C
-    missing = record.model_copy(update={"budget_basis": None, "limit_kind": None, "limit_value": None})
+    missing = record.model_copy(
+        update={"budget_basis": None, "limit_kind": None, "limit_value": None}
+    )
     assert assess_baseline(missing, manifest).grade is ComparabilityGrade.B
     task_level = record.model_copy(
         update={

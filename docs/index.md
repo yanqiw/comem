@@ -38,3 +38,11 @@ comem serve
 ```
 
 [Read the quickstart →](/quickstart)
+
+## Version 0.2.8
+
+Compact MCP discovery and acknowledgements reduce response size. Human Resume
+Briefs and Attention keep people informed, and offline evaluation commands
+prepare reproducible experiments.
+
+[Release notes and upgrade guide →](/releases)

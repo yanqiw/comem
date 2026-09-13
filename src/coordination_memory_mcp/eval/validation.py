@@ -75,9 +75,7 @@ def _validate_runner_and_workspace(manifest: ExperimentManifest) -> None:
         )
     required_runner, required_workspace = supported
     benchmark_label = (
-        "DeepSWE v1.1"
-        if manifest.benchmark.name is BenchmarkName.DEEPSWE
-        else "Terminal-Bench 2.1"
+        "DeepSWE v1.1" if manifest.benchmark.name is BenchmarkName.DEEPSWE else "Terminal-Bench 2.1"
     )
     if manifest.runner.name is not required_runner:
         raise ValueError(f"{benchmark_label} requires {required_runner.value.title()}")
@@ -93,9 +91,7 @@ def _validate_treatment_and_budget(manifest: ExperimentManifest) -> None:
     if manifest.cohort.value in {"formal", "pilot"} and manifest.treatment.worker_slots != 3:
         raise ValueError(f"{manifest.cohort.value} treatment requires three worker slots")
     expected_multiplier = (
-        Decimal("1")
-        if manifest.budget.mode is BudgetMode.BUDGET_MATCHED
-        else Decimal("4")
+        Decimal("1") if manifest.budget.mode is BudgetMode.BUDGET_MATCHED else Decimal("4")
     )
     if manifest.budget.aggregate_multiplier != expected_multiplier:
         raise ValueError(

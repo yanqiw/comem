@@ -45,9 +45,12 @@ def test_baseline_sync_and_list_emit_machine_readable_json(
 ) -> None:
     source = write_baseline_jsonl(tmp_path, [valid_baseline_record()])
     registry = tmp_path / "registry"
-    assert root_cli.main(
-        ["eval", "baseline", "sync", "--input", str(source), "--registry-dir", str(registry)]
-    ) == 0
+    assert (
+        root_cli.main(
+            ["eval", "baseline", "sync", "--input", str(source), "--registry-dir", str(registry)]
+        )
+        == 0
+    )
     sync_output = json.loads(capsys.readouterr().out)
     assert sync_output["source_version"] == "1.1"
     records_path = registry / "1.1" / "records.jsonl"
@@ -61,23 +64,29 @@ def test_manifest_build_and_validate_emit_same_experiment_id(
 ) -> None:
     draft_path, records_path = write_valid_draft_and_registry(tmp_path)
     output_path = tmp_path / "manifest.yaml"
-    assert root_cli.main(
-        [
-            "eval",
-            "manifest",
-            "build",
-            "--draft",
-            str(draft_path),
-            "--registry",
-            str(records_path),
-            "--output",
-            str(output_path),
-        ]
-    ) == 0
+    assert (
+        root_cli.main(
+            [
+                "eval",
+                "manifest",
+                "build",
+                "--draft",
+                str(draft_path),
+                "--registry",
+                str(records_path),
+                "--output",
+                str(output_path),
+            ]
+        )
+        == 0
+    )
     built = json.loads(capsys.readouterr().out)
-    assert root_cli.main(
-        ["eval", "validate", "--manifest", str(output_path), "--registry", str(records_path)]
-    ) == 0
+    assert (
+        root_cli.main(
+            ["eval", "validate", "--manifest", str(output_path), "--registry", str(records_path)]
+        )
+        == 0
+    )
     validated = json.loads(capsys.readouterr().out)
     assert built["experiment_id"] == validated["experiment_id"]
 
@@ -104,25 +113,35 @@ def test_validate_reports_grade_c_as_an_error(
 ) -> None:
     draft_path, records_path = write_valid_draft_and_registry(tmp_path)
     output_path = tmp_path / "manifest.yaml"
-    assert root_cli.main(
-        [
-            "eval",
-            "manifest",
-            "build",
-            "--draft",
-            str(draft_path),
-            "--registry",
-            str(records_path),
-            "--output",
-            str(output_path),
-        ]
-    ) == 0
+    assert (
+        root_cli.main(
+            [
+                "eval",
+                "manifest",
+                "build",
+                "--draft",
+                str(draft_path),
+                "--registry",
+                str(records_path),
+                "--output",
+                str(output_path),
+            ]
+        )
+        == 0
+    )
     grade_c = valid_baseline_record().model_copy(update={"model": "unrelated"})
     grade_c_input = write_baseline_jsonl(tmp_path, [grade_c], name="grade-c.jsonl")
     grade_c_registry = sync_snapshot(grade_c_input, tmp_path / "grade-c-registry")
     with pytest.raises(SystemExit) as exc:
         root_cli.main(
-            ["eval", "validate", "--manifest", str(output_path), "--registry", str(grade_c_registry)]
+            [
+                "eval",
+                "validate",
+                "--manifest",
+                str(output_path),
+                "--registry",
+                str(grade_c_registry),
+            ]
         )
     assert exc.value.code == 2
     error = capsys.readouterr().err

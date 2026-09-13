@@ -42,6 +42,7 @@ export default defineConfig({
       {
         text: 'Project',
         items: [
+          { text: 'Releases & upgrading', link: '/releases' },
           { text: 'Documentation index', link: '/README' },
           { text: 'GitHub repository', link: 'https://github.com/yanqiw/comem' },
           { text: 'PyPI package', link: 'https://pypi.org/project/coordination-memory-mcp/' },

@@ -7,6 +7,20 @@ release `vMAJOR.MINOR.PATCH`, which triggers the build-and-publish workflow.
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-09-13
+
+This release includes the changes since the last PyPI release, 0.2.4.
+
+### Added
+- Human Resume Briefs, non-blocking yellow/green Attention, and an
+  attention-first dashboard for human oversight of active runs.
+- Offline `comem eval` commands for immutable baseline snapshots, reproducible
+  experiment manifests, validation, and JSON Schema export. This foundation
+  prepares evaluations; it does not execute benchmarks.
+- Explicit `codex_subagent` and `comem_loop` execution-mode guidance in agent
+  onboarding templates.
+- A searchable documentation site at <https://yanqiw.github.io/comem/>.
+
 ### Changed
 - **Breaking:** MCP workspace discovery, pending reviews, snapshots, and contract
   lists now return compact responses. High-volume reads require one exact
@@ -23,6 +37,17 @@ release `vMAJOR.MINOR.PATCH`, which triggers the build-and-publish workflow.
   accepts one exact status filter. The default omits accepted, rejected,
   cancelled, and superseded assignments; use `get_assignment_detail` for full
   assignment fields.
+
+### Fixed
+- Compact snapshot governance now uses bulk reads, and read-only compact
+  queries support legacy database schemas without migrating them.
+- Release metadata consistency is checked across Python, npm, lockfiles, and
+  MCP Registry metadata.
+
+### Upgrading
+- Upgrade the package, restart MCP clients, and refresh agent onboarding with
+  `comem init` so clients use the compact discovery/detail protocol. See the
+  [0.2.8 upgrade guide](https://yanqiw.github.io/comem/releases).
 
 ## [0.2.4] - 2026-07-06
 

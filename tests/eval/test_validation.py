@@ -33,7 +33,9 @@ def manifest_for_benchmark(
     version = "1.1" if benchmark is BenchmarkName.DEEPSWE else "2.1"
     return manifest.model_copy(
         update={
-            "benchmark": manifest.benchmark.model_copy(update={"name": benchmark, "version": version}),
+            "benchmark": manifest.benchmark.model_copy(
+                update={"name": benchmark, "version": version}
+            ),
             "runner": manifest.runner.model_copy(update={"name": runner}),
             "treatment": manifest.treatment.model_copy(update={"workspace_mode": workspace}),
         }

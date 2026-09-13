@@ -26,9 +26,7 @@ from pydantic import (
 
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 GitCommit = Annotated[str, Field(pattern=r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")]
-_POSITIVE_DECIMAL_PATTERN = (
-    r"^(?:[1-9][0-9]*|0\.[0-9]*[1-9]|[1-9][0-9]*\.[0-9]*[1-9])$"
-)
+_POSITIVE_DECIMAL_PATTERN = r"^(?:[1-9][0-9]*|0\.[0-9]*[1-9]|[1-9][0-9]*\.[0-9]*[1-9])$"
 
 
 class AgentProduct(StrEnum):
@@ -555,9 +553,7 @@ class BaselineRecord(StrictModel):
 
     @field_validator("task_scores")
     @classmethod
-    def validate_task_scores(
-        cls, value: Mapping[str, float] | None
-    ) -> Mapping[str, float] | None:
+    def validate_task_scores(cls, value: Mapping[str, float] | None) -> Mapping[str, float] | None:
         if value is None:
             return None
         validated: dict[str, float] = {}
@@ -571,9 +567,7 @@ class BaselineRecord(StrictModel):
         return MappingProxyType(validated)
 
     @field_serializer("task_scores")
-    def serialize_task_scores(
-        self, value: Mapping[str, float] | None
-    ) -> dict[str, float] | None:
+    def serialize_task_scores(self, value: Mapping[str, float] | None) -> dict[str, float] | None:
         return None if value is None else dict(value)
 
     @model_validator(mode="after")
@@ -855,9 +849,7 @@ class TrialResult(StrictModel):
         for field_name, reward in value.items():
             name = _strip_nonblank(field_name)
             if name in validated:
-                raise ValueError(
-                    "official_reward_fields keys must be unique after normalization"
-                )
+                raise ValueError("official_reward_fields keys must be unique after normalization")
             if not isfinite(reward) or not 0 <= reward <= 1:
                 raise ValueError("official reward-field values must be finite and in [0, 1]")
             validated[name] = reward
@@ -877,9 +869,7 @@ class TrialResult(StrictModel):
             raise ValueError("artifact_root must use relative POSIX syntax")
         path = PurePosixPath(root)
         if path.is_absolute() or ".." in path.parts or path == PurePosixPath("."):
-            raise ValueError(
-                "artifact_root must be a non-dot relative POSIX path without '..'"
-            )
+            raise ValueError("artifact_root must be a non-dot relative POSIX path without '..'")
         return path.as_posix()
 
     @model_validator(mode="after")

@@ -27,12 +27,15 @@ def export_schemas(output_dir: str | Path) -> list[Path]:
     written: list[Path] = []
     for filename, model_type in sorted(SCHEMA_MODELS.items()):
         path = target / filename
-        rendered = json.dumps(
-            model_type.model_json_schema(),  # type: ignore[attr-defined]
-            indent=2,
-            sort_keys=True,
-            ensure_ascii=False,
-        ) + "\n"
+        rendered = (
+            json.dumps(
+                model_type.model_json_schema(),  # type: ignore[attr-defined]
+                indent=2,
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
         path.write_text(rendered, encoding="utf-8")
         written.append(path)
     return written

@@ -120,9 +120,7 @@ def test_result_mappings_are_deeply_immutable_and_serialize_as_objects() -> None
         "task-a": 1.0,
         "task-b": 0.0,
     }
-    assert json.loads(trial.model_dump_json())["official_reward_fields"] == {
-        "resolved": 1.0
-    }
+    assert json.loads(trial.model_dump_json())["official_reward_fields"] == {"resolved": 1.0}
     baseline_schema = BaselineRecord.model_json_schema()["properties"]["task_scores"]
     trial_schema = TrialResult.model_json_schema()["properties"]["official_reward_fields"]
     assert _schema_allows_object(baseline_schema)
@@ -147,9 +145,7 @@ def test_equal_manifest_values_have_equal_canonical_bytes_and_ids() -> None:
         "aggregate_multiplier": Decimal("1"),
     }
     equivalent_payload = dict(base_payload)
-    equivalent_payload["created_at"] = datetime(
-        2026, 7, 19, 8, tzinfo=timezone(timedelta(hours=8))
-    )
+    equivalent_payload["created_at"] = datetime(2026, 7, 19, 8, tzinfo=timezone(timedelta(hours=8)))
     equivalent_payload["baseline"] = {
         **base_payload["baseline"],
         "retrieved_at": datetime(2026, 7, 19, 8, tzinfo=timezone(timedelta(hours=8))),
