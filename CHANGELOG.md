@@ -39,6 +39,10 @@ This release includes the changes since the last PyPI release, 0.2.4.
   assignment fields.
 
 ### Fixed
+- Constrain the MCP SDK to compatible 1.x releases so a fresh install can
+  start `comem`; MCP 2.x removes the FastMCP import used by this release.
+- CI now builds and installs the wheel with freshly resolved dependencies to
+  catch installation failures that the development lockfile can hide.
 - Compact snapshot governance now uses bulk reads, and read-only compact
   queries support legacy database schemas without migrating them.
 - Release metadata consistency is checked across Python, npm, lockfiles, and

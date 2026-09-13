@@ -6,6 +6,18 @@ on:
   pull_request:
 
 jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Set up Python
+        run: uv python install 3.12
+      - name: Build package
+        run: uv build
+      - name: Verify installation with fresh dependency resolution
+        run: uvx --isolated --python 3.12 --from ./dist/coordination_memory_mcp-*.whl comem --help
+
   lint:
     runs-on: ubuntu-latest
     steps:

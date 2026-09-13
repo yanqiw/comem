@@ -5,6 +5,9 @@
 This release collects the changes since 0.2.4, the previous PyPI release.
 The package requires Python 3.11 or newer.
 
+The MCP SDK dependency stays on compatible 1.x releases. Fresh package
+installation is checked separately from the locked development environment.
+
 ### Install or upgrade
 
 ```bash
