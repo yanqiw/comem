@@ -33,12 +33,16 @@ your own work as done.
    handoff when you believe the work is complete.
 8. Integrator: `list_pending_reviews`, then `review_event` / `accept_event` /
    `reject_event`.
-9. Read models: `get_team_board`, `get_assignment_detail`, `get_run_detail`,
-   `get_human_brief`, `get_attention_board`.
+9. Read models: `get_team_board`, `get_assignment_contract`,
+   `get_assignment_state`, `list_assignment_events`, `get_assignment_detail`,
+   `get_run_detail`, `get_human_brief`, `get_attention_board`.
 
 `get_team_board` returns only `assignment_id`, `title`, and `status`. It accepts
 one exact status; by default it omits `accepted`, `rejected`, `cancelled`, and
 `superseded`. Call `get_assignment_detail` for the full task contract.
+Prefer `get_assignment_contract` for boundary/criteria, `get_assignment_state`
+for active run/lease/sequence, and `list_assignment_events` for incremental event
+summaries to avoid bloating conversation history.
 
 ### Compact discovery and scoped reads
 
@@ -195,7 +199,8 @@ not force.
 - Review (integrator): `create_assignment`, `cancel_assignment`,
   `supersede_assignment`, `list_pending_reviews`, `review_event`,
   `accept_event`, `reject_event`, `respond_intervention`.
-- Read models (any role): `get_team_board`, `get_assignment_detail`,
+- Read models (any role): `get_team_board`, `get_assignment_contract`,
+  `get_assignment_state`, `list_assignment_events`, `get_assignment_detail`,
   `get_run_detail`, `get_human_brief`, `get_attention_board`, `get_snapshot`.
 
 `get_team_board` returns only `assignment_id`, `title`, and `status`. It accepts

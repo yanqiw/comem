@@ -14,6 +14,8 @@ This repository uses the coordination-memory MCP server. Follow the
   and `get_attention_board` before high-volume reads; there is no pagination.
 - Use `get_event_detail`, `get_assignment_detail`, `get_run_detail`, or
   `get_contract_detail` only after choosing a specific ID from a compact read.
+  Prefer `get_assignment_contract`, `get_assignment_state`, and `list_assignment_events`
+  for lightweight reads without full history.
 - `get_team_board` returns only `assignment_id`, `title`, and `status`.
   `get_team_board.status` is an optional, one exact status filter; omitting it
   excludes `accepted`, `rejected`, `cancelled`, and `superseded`. Call

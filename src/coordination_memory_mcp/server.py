@@ -484,6 +484,40 @@ def build_mcp_server(memory: CoordinationMemory | None = None) -> FastMCP:
         return memory.get_assignment_detail(assignment_id)
 
     @mcp.tool()
+    def get_assignment_contract(
+        assignment_id: str,
+        team_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return the authoritative task contract without run or event history."""
+
+        return memory.get_assignment_contract(assignment_id=assignment_id, team_id=team_id)
+
+    @mcp.tool()
+    def get_assignment_state(
+        assignment_id: str,
+        team_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return current assignment state, lease, and event sequence without event payloads."""
+
+        return memory.get_assignment_state(assignment_id=assignment_id, team_id=team_id)
+
+    @mcp.tool()
+    def list_assignment_events(
+        assignment_id: str,
+        after_sequence: int = 0,
+        limit: int = 50,
+        team_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return structured event summaries after a given sequence with a bounded limit."""
+
+        return memory.list_assignment_events(
+            assignment_id=assignment_id,
+            after_sequence=after_sequence,
+            limit=limit,
+            team_id=team_id,
+        )
+
+    @mcp.tool()
     def get_run_detail(run_id: str) -> dict[str, Any]:
         """Return one run with its event timeline."""
 

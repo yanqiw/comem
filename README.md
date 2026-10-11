@@ -247,6 +247,7 @@ decision produces accepted state.
 | `list_pending_reviews` / `get_event_detail` | any | compact team-scoped review summaries / one complete selected event |
 | `review_event` / `accept_event` / `reject_event` | integrator | record a review decision |
 | `get_team_board` / `get_assignment_detail` / `get_run_detail` | any | coordination read models |
+| `get_assignment_contract` / `get_assignment_state` / `list_assignment_events` | any | lightweight task contract, active run state, and incremental event reads |
 | `get_human_brief` / `get_attention_board` | any | reconstruct latest human projections from the event ledger |
 | `get_snapshot` / `export_git_projection` | integrator | accepted projection (see below) |
 
@@ -263,9 +264,10 @@ pagination controls.
 `assignments` array whose items contain only `assignment_id`, `title`, and
 `status`. Its `status` is an optional, one exact status filter; omitting it
 excludes `accepted`, `rejected`, `cancelled`, and `superseded`. After choosing
-a specific ID from a compact read, use `get_event_detail`,
-`get_assignment_detail`, `get_run_detail`, or `get_contract_detail` for full
-detail.
+a specific ID from a compact read, prefer `get_assignment_contract` for task boundaries,
+`get_assignment_state` for active status and lease, and `list_assignment_events` for
+incremental event summaries. Use `get_event_detail`, `get_assignment_detail`,
+`get_run_detail`, or `get_contract_detail` when full history is needed.
 
 Only these eleven Ack tools return a compact acknowledgement without a payload
 echo: `append_event`, `submit_handoff`, `heartbeat_run`, `checkpoint_run`,

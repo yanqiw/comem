@@ -95,6 +95,25 @@ REVIEWABLE_EVENT_TYPES = {
 }
 UNASSIGNED_WORKSPACE_ID = "__unassigned__"
 
+DEFAULT_EVENTS_LIMIT = 50
+MAX_EVENTS_LIMIT = 100
+MAX_CONTRACT_FIELD_BYTES = 65536
+EXECUTION_METADATA_WHITELIST: frozenset[str] = frozenset(
+    {
+        "session_bind",
+        "assigned_actor_hint",
+        "target_actor_id",
+        "task_type",
+        "phase_key",
+        "priority",
+        "created_by_actor_id",
+        "timeout_seconds",
+        "lease_duration_seconds",
+        "tags",
+        "labels",
+    }
+)
+
 PROBE_KINDS = {"command", "http", "sql", "file_assert", "artifact_present"}
 DEVIATION_DISPOSITIONS = {"acceptable_forever", "acceptable_this_phase", "blocker"}
 VERIFICATION_OUTCOMES = {"passed", "failed", "error"}
@@ -1940,6 +1959,423 @@ class CoordinationMemory:
             "assignment": self._assignment_from_row(row),
             "runs": [self._run_from_row(run) for run in runs],
             "events": [self._event_from_row(event) for event in events],
+        }
+
+    def get_assignment_contract(
+        self,
+        assignment_id: str,
+        team_id: str | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(assignment_id, str) or not assignment_id.strip():
+            raise ValidationError("assignment_id must be a non-empty string")
+        with self._connect() as conn:
+            row = conn.execute(
+                "select * from assignments where assignment_id = ?",
+                (assignment_id,),
+            ).fetchone()
+            if row is None:
+                raise ValidationError(f"assignment not found: {assignment_id}")
+            if team_id is not None and row["team_id"] != team_id:
+                raise AuthorizationError(
+                    f"assignment {assignment_id} does not belong to team {team_id}"
+                )
+
+        allowed_paths = json.loads(row["allowed_paths_json"])
+        acceptance_criteria = json.loads(row["acceptance_criteria_json"])
+        raw_metadata = json.loads(row["metadata_json"])
+
+        context_refs = raw_metadata.get("context_refs", [])
+        if not isinstance(context_refs, list):
+            context_refs = [context_refs] if context_refs else []
+
+        execution_metadata: dict[str, Any] = {}
+        if row["priority"] is not None:
+            execution_metadata["priority"] = row["priority"]
+        if row["created_by_actor_id"] is not None:
+            execution_metadata["created_by_actor_id"] = row["created_by_actor_id"]
+
+        for key, value in raw_metadata.items():
+            if key in EXECUTION_METADATA_WHITELIST:
+                execution_metadata[key] = value
+
+        omitted_metadata_keys = [
+            k for k in raw_metadata if k not in EXECUTION_METADATA_WHITELIST and k != "context_refs"
+        ]
+        if omitted_metadata_keys:
+            execution_metadata["omitted_metadata_keys"] = sorted(omitted_metadata_keys)
+
+        contract: dict[str, Any] = {
+            "assignment_id": row["assignment_id"],
+            "workspace_id": row["workspace_id"],
+            "team_id": row["team_id"],
+            "revision": row["revision"],
+            "title": row["title"],
+            "task_boundary": {
+                "allowed_paths": allowed_paths,
+            },
+            "allowed_paths": allowed_paths,
+            "acceptance_criteria": acceptance_criteria,
+            "context_refs": context_refs,
+            "contract_id": row["contract_id"],
+            "execution_metadata": execution_metadata,
+        }
+
+        oversized_fields: list[str] = []
+        if len(row["allowed_paths_json"].encode("utf-8")) > MAX_CONTRACT_FIELD_BYTES:
+            oversized_fields.append("allowed_paths")
+        if len(row["acceptance_criteria_json"].encode("utf-8")) > MAX_CONTRACT_FIELD_BYTES:
+            oversized_fields.append("acceptance_criteria")
+        if len(json.dumps(context_refs).encode("utf-8")) > MAX_CONTRACT_FIELD_BYTES:
+            oversized_fields.append("context_refs")
+
+        if oversized_fields:
+            fields_str = ", ".join(oversized_fields)
+            contract["contract_oversize_notice"] = (
+                f"Essential contract content in [{fields_str}] exceeds recommended threshold "
+                f"({MAX_CONTRACT_FIELD_BYTES} bytes). Content returned intact without silent "
+                f"truncation; full details via get_assignment_detail('{assignment_id}')."
+            )
+
+        return contract
+
+    def get_assignment_state(
+        self,
+        assignment_id: str,
+        team_id: str | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(assignment_id, str) or not assignment_id.strip():
+            raise ValidationError("assignment_id must be a non-empty string")
+        with self._connect() as conn:
+            row = conn.execute(
+                "select * from assignments where assignment_id = ?",
+                (assignment_id,),
+            ).fetchone()
+            if row is None:
+                raise ValidationError(f"assignment not found: {assignment_id}")
+            if team_id is not None and row["team_id"] != team_id:
+                raise AuthorizationError(
+                    f"assignment {assignment_id} does not belong to team {team_id}"
+                )
+
+            active_run_id = row["active_run_id"]
+            active_run_info: dict[str, Any] | None = None
+            if active_run_id:
+                run_row = conn.execute(
+                    """
+                    select run_id, assignment_id, team_id, actor_id, attempt, status,
+                           lease_expires_at, heartbeat_at, started_at, ended_at, updated_at,
+                           session_kind, session_ref
+                    from runs
+                    where run_id = ?
+                    """,
+                    (active_run_id,),
+                ).fetchone()
+                if run_row is not None:
+                    active_run_info = {
+                        "run_id": run_row["run_id"],
+                        "actor_id": run_row["actor_id"],
+                        "attempt": run_row["attempt"],
+                        "status": run_row["status"],
+                        "lease_expires_at": run_row["lease_expires_at"],
+                        "heartbeat_at": run_row["heartbeat_at"],
+                        "started_at": run_row["started_at"],
+                        "ended_at": run_row["ended_at"],
+                        "updated_at": run_row["updated_at"],
+                        "session_kind": run_row["session_kind"],
+                        "session_ref": run_row["session_ref"],
+                    }
+
+            max_seq_row = conn.execute(
+                "select coalesce(max(sequence), 0) as max_seq from events where assignment_id = ?",
+                (assignment_id,),
+            ).fetchone()
+            latest_event_sequence = int(max_seq_row["max_seq"]) if max_seq_row else 0
+
+            review_rows = conn.execute(
+                """
+                select e.event_id, e.event_type, e.status, e.actor_id, e.actor_role,
+                       e.created_at, e.sequence
+                from events e
+                where e.assignment_id = ?
+                  and e.status in ({reviewable_statuses})
+                  and e.event_type in ({reviewable_types})
+                  and not exists (
+                    select 1
+                    from events decision
+                    where decision.reviewed_event_id = e.event_id
+                      and decision.status in (
+                        'integrator_accepted', 'integrator_rejected', 'needs_fix'
+                      )
+                  )
+                order by e.sequence
+                limit 20
+                """.format(
+                    reviewable_statuses=",".join("?" for _ in REVIEWABLE_EVENT_STATUSES),
+                    reviewable_types=",".join("?" for _ in REVIEWABLE_EVENT_TYPES),
+                ),
+                (
+                    assignment_id,
+                    *tuple(sorted(REVIEWABLE_EVENT_STATUSES)),
+                    *tuple(sorted(REVIEWABLE_EVENT_TYPES)),
+                ),
+            ).fetchall()
+            pending_reviews = [
+                {
+                    "event_id": r["event_id"],
+                    "event_type": r["event_type"],
+                    "status": r["status"],
+                    "actor_id": r["actor_id"],
+                    "sequence": r["sequence"],
+                    "created_at": r["created_at"],
+                }
+                for r in review_rows
+            ]
+
+            intervention_rows = conn.execute(
+                """
+                select e.event_id, e.event_type, e.actor_id, e.actor_role,
+                       e.created_at, e.sequence
+                from events e
+                where e.assignment_id = ?
+                  and e.event_type = 'intervention_requested'
+                  and not exists (
+                    select 1
+                    from events resp
+                    where resp.reviewed_event_id = e.event_id
+                      and resp.event_type = 'intervention_responded'
+                  )
+                order by e.sequence
+                """,
+                (assignment_id,),
+            ).fetchall()
+            pending_interventions = [
+                {
+                    "event_id": r["event_id"],
+                    "event_type": r["event_type"],
+                    "actor_id": r["actor_id"],
+                    "sequence": r["sequence"],
+                    "created_at": r["created_at"],
+                }
+                for r in intervention_rows
+            ]
+
+            active_attentions: list[dict[str, Any]] = []
+            if row["status"] not in TERMINAL_ASSIGNMENT_STATUSES:
+                attention_rows = conn.execute(
+                    """
+                    select e.event_id, e.run_id, e.payload_json, e.sequence, e.created_at
+                    from events e
+                    where e.assignment_id = ?
+                      and e.event_type = 'attention_raised'
+                    order by e.sequence
+                    """,
+                    (assignment_id,),
+                ).fetchall()
+                latest_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+                for att_row in attention_rows:
+                    att_payload = json.loads(att_row["payload_json"])
+                    attention = att_payload.get("attention", {})
+                    dedupe_key = attention.get("dedupe_key")
+                    if dedupe_key:
+                        latest_by_key[(att_row["run_id"], dedupe_key)] = {
+                            "event_id": att_row["event_id"],
+                            "level": attention.get("level"),
+                            "dedupe_key": dedupe_key,
+                            "reason_code": attention.get("reason_code"),
+                            "why_now": attention.get("why_now"),
+                            "sequence": att_row["sequence"],
+                            "created_at": att_row["created_at"],
+                        }
+                for item in latest_by_key.values():
+                    if item.get("level") in ("red", "yellow"):
+                        active_attentions.append(item)
+
+            pending_items = {
+                "reviews": pending_reviews,
+                "interventions": pending_interventions,
+                "attentions": active_attentions,
+            }
+            pending_item_refs = [
+                item["event_id"]
+                for group in pending_items.values()
+                for item in group
+            ]
+
+            heartbeat_at = active_run_info["heartbeat_at"] if active_run_info else None
+            lease_expires_at = (
+                active_run_info["lease_expires_at"]
+                if active_run_info and active_run_info["lease_expires_at"]
+                else row["lease_expires_at"]
+            )
+
+            return {
+                "assignment_id": row["assignment_id"],
+                "workspace_id": row["workspace_id"],
+                "team_id": row["team_id"],
+                "revision": row["revision"],
+                "status": row["status"],
+                "active_run_id": active_run_id,
+                "claimed_by": row["claimed_by"],
+                "owner": row["claimed_by"],
+                "lease_expires_at": lease_expires_at,
+                "heartbeat_at": heartbeat_at,
+                "active_run": active_run_info,
+                "latest_event_sequence": latest_event_sequence,
+                "pending_items": pending_items,
+                "pending_item_refs": pending_item_refs,
+            }
+
+    def _summarize_event_payload(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            return {"kind": "non_dict"}
+
+        summary: dict[str, Any] = {}
+        if event_type == "handoff_submitted":
+            handoff = payload.get("handoff", {})
+            if isinstance(handoff, dict):
+                h_summary = handoff.get("summary")
+                if isinstance(h_summary, str):
+                    summary["summary"] = h_summary[:200]
+                summary["result"] = handoff.get("result")
+                summary["has_evidence"] = bool(
+                    handoff.get("evidence") or handoff.get("evidence_refs")
+                )
+                summary["has_brief"] = bool(handoff.get("brief"))
+        elif event_type == "evidence_report":
+            e_summary = payload.get("summary")
+            if isinstance(e_summary, str):
+                summary["summary"] = e_summary[:200]
+            summary["report_kind"] = payload.get("kind")
+            summary["has_evidence"] = True
+        elif event_type == "gate_result":
+            summary["gate"] = payload.get("gate")
+            summary["passed"] = payload.get("passed")
+        elif event_type == "attention_raised":
+            attention = payload.get("attention", {})
+            if isinstance(attention, dict):
+                summary["level"] = attention.get("level")
+                summary["dedupe_key"] = attention.get("dedupe_key")
+                summary["reason_code"] = attention.get("reason_code")
+                why = attention.get("why_now")
+                if isinstance(why, str):
+                    summary["why_now"] = why[:200]
+        elif event_type == "intervention_requested":
+            summary["intervention_kind"] = payload.get("intervention_kind")
+            prompt = payload.get("prompt")
+            if isinstance(prompt, str):
+                summary["prompt_preview"] = prompt[:200]
+            summary["has_decision_packet"] = bool(payload.get("decision_packet"))
+        elif event_type == "intervention_responded":
+            resp = payload.get("response")
+            if isinstance(resp, str):
+                summary["response_preview"] = resp[:200]
+        elif event_type == "checkpoint_run":
+            brief = payload.get("brief", {})
+            if isinstance(brief, dict):
+                summary["current_stage"] = brief.get("current_stage")
+            summary["trigger"] = payload.get("trigger")
+        elif event_type in ("run_heartbeat", "heartbeat_run"):
+            summary["heartbeat"] = True
+        elif (
+            event_type in ("integrator_accepted", "integrator_rejected", "needs_fix")
+            or "decision_note" in payload
+        ):
+            note = payload.get("decision_note")
+            if isinstance(note, str):
+                summary["decision_note"] = note[:200]
+        else:
+            for preview_key in ("summary", "note", "description", "title"):
+                val = payload.get(preview_key)
+                if isinstance(val, str):
+                    summary[preview_key] = val[:200]
+                    break
+            summary["payload_keys"] = sorted(str(k) for k in payload)[:10]
+
+        return summary
+
+    def list_assignment_events(
+        self,
+        assignment_id: str,
+        after_sequence: int = 0,
+        limit: int = 50,
+        team_id: str | None = None,
+    ) -> dict[str, Any]:
+        if not isinstance(assignment_id, str) or not assignment_id.strip():
+            raise ValidationError("assignment_id must be a non-empty string")
+        if (
+            isinstance(after_sequence, bool)
+            or not isinstance(after_sequence, int)
+            or after_sequence < 0
+        ):
+            raise ValidationError("after_sequence must be a non-negative integer")
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            raise ValidationError("limit must be a positive integer")
+        if limit > MAX_EVENTS_LIMIT:
+            raise ValidationError(f"limit cannot exceed {MAX_EVENTS_LIMIT}")
+
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                select assignment_id, team_id, workspace_id
+                from assignments
+                where assignment_id = ?
+                """,
+                (assignment_id,),
+            ).fetchone()
+            if row is None:
+                raise ValidationError(f"assignment not found: {assignment_id}")
+            if team_id is not None and row["team_id"] != team_id:
+                raise AuthorizationError(
+                    f"assignment {assignment_id} does not belong to team {team_id}"
+                )
+
+            query = """
+                select sequence, event_id, workspace_id, team_id, assignment_id, run_id,
+                       event_type, status, actor_id, actor_role, payload_json,
+                       reviewed_event_id, assignment_revision, safety_label, created_at
+                from events
+                where assignment_id = ?
+                  and sequence > ?
+                order by sequence asc
+                limit ?
+            """
+            rows = conn.execute(query, (assignment_id, after_sequence, limit + 1)).fetchall()
+
+        has_more = len(rows) > limit
+        paged_rows = rows[:limit]
+
+        cursor = paged_rows[-1]["sequence"] if paged_rows else after_sequence
+
+        events_summary = []
+        for r in paged_rows:
+            raw_payload = json.loads(r["payload_json"])
+            payload_summary = self._summarize_event_payload(r["event_type"], raw_payload)
+            events_summary.append({
+                "sequence": r["sequence"],
+                "event_id": r["event_id"],
+                "assignment_id": r["assignment_id"],
+                "run_id": r["run_id"],
+                "event_type": r["event_type"],
+                "status": r["status"],
+                "actor_id": r["actor_id"],
+                "actor_role": r["actor_role"],
+                "reviewed_event_id": r["reviewed_event_id"],
+                "assignment_revision": r["assignment_revision"],
+                "safety_label": r["safety_label"],
+                "created_at": r["created_at"],
+                "payload_summary": payload_summary,
+            })
+
+        return {
+            "assignment_id": assignment_id,
+            "events": events_summary,
+            "cursor": cursor,
+            "has_more": has_more,
+            "total_returned": len(paged_rows),
         }
 
     def get_team_board_compact(
