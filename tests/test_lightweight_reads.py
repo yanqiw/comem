@@ -970,3 +970,36 @@ def test_contract_does_not_echo_arbitrary_label_objects(tmp_path: Path) -> None:
     assert labels["category"] == "review"
     assert "log" not in labels
     assert "evidence" in labels.get("omitted_label_keys", [])
+
+
+def test_contract_preserves_actor_binding_identity(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    prefix_actor = "worker-" + "a" * 193
+    intended_actor = prefix_actor + "-intended"
+    memory.register_actor(
+        actor_id="integrator",
+        actor_kind="human",
+        display_name="Integrator",
+    )
+    memory.register_actor(
+        actor_id=prefix_actor,
+        actor_kind="agent",
+        display_name="Prefix actor",
+    )
+    memory.register_actor(
+        actor_id=intended_actor,
+        actor_kind="agent",
+        display_name="Intended actor",
+    )
+    memory.create_assignment(
+        assignment_id="identity-task",
+        title="Identity task",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        metadata={"session_bind": {"target_actor_id": intended_actor, "status": "pending"}},
+    )
+    detail = memory.get_assignment_detail("identity-task")
+    assert detail["assignment"]["metadata"]["session_bind"]["target_actor_id"] == intended_actor
+    contract = memory.get_assignment_contract("identity-task")
+    assert contract["execution_metadata"]["session_bind"]["target_actor_id"] == intended_actor

@@ -2006,9 +2006,7 @@ class CoordinationMemory:
                 ):
                     if bk in value:
                         bv = value[bk]
-                        if isinstance(bv, str):
-                            bind_summary[bk] = bv[:200]
-                        elif isinstance(bv, (int, float, bool)):
+                        if isinstance(bv, (str, int, float, bool)):
                             bind_summary[bk] = bv
                 omitted_bind_keys = [bk for bk in value if bk not in bind_summary]
                 if omitted_bind_keys:
@@ -2019,10 +2017,8 @@ class CoordinationMemory:
                     proj_labels: dict[str, Any] = {}
                     omitted_label_keys: list[str] = []
                     for lk, lv in value.items():
-                        if isinstance(lv, str):
-                            proj_labels[str(lk)[:100]] = lv[:200]
-                        elif isinstance(lv, (int, float, bool)):
-                            proj_labels[str(lk)[:100]] = lv
+                        if isinstance(lv, (str, int, float, bool)):
+                            proj_labels[str(lk)] = lv
                         else:
                             omitted_label_keys.append(str(lk))
                     if omitted_label_keys:
@@ -2030,23 +2026,19 @@ class CoordinationMemory:
                     execution_metadata["labels"] = proj_labels
                 elif isinstance(value, list):
                     execution_metadata["labels"] = [
-                        str(item)[:100]
-                        for item in value
-                        if isinstance(item, (str, int, float, bool))
-                    ][:50]
+                        item for item in value if isinstance(item, (str, int, float, bool))
+                    ]
                 elif isinstance(value, (str, int, float, bool)):
-                    execution_metadata["labels"] = str(value)[:200]
+                    execution_metadata["labels"] = value
             elif key == "tags":
                 if isinstance(value, list):
                     execution_metadata["tags"] = [
-                        str(t)[:100] for t in value if isinstance(t, (str, int, float, bool))
-                    ][:50]
+                        t for t in value if isinstance(t, (str, int, float, bool))
+                    ]
                 elif isinstance(value, (str, int, float, bool)):
-                    execution_metadata["tags"] = [str(value)[:100]]
+                    execution_metadata["tags"] = [value]
             elif key in ("assigned_actor_hint", "target_actor_id", "task_type", "phase_key"):
-                if isinstance(value, str):
-                    execution_metadata[key] = value[:100]
-                elif isinstance(value, (int, float, bool)):
+                if isinstance(value, (str, int, float, bool)):
                     execution_metadata[key] = value
             elif key in (
                 "timeout_seconds",
@@ -2054,10 +2046,8 @@ class CoordinationMemory:
                 "priority",
                 "created_by_actor_id",
             ):
-                if isinstance(value, (int, float, bool)):
+                if isinstance(value, (int, float, bool, str)):
                     execution_metadata[key] = value
-                elif isinstance(value, str):
-                    execution_metadata[key] = value[:50]
 
         omitted_metadata_keys = [
             k for k in raw_metadata if k not in EXECUTION_METADATA_WHITELIST and k != "context_refs"
@@ -2088,6 +2078,8 @@ class CoordinationMemory:
             oversized_fields.append("acceptance_criteria")
         if len(json.dumps(context_refs).encode("utf-8")) > MAX_CONTRACT_FIELD_BYTES:
             oversized_fields.append("context_refs")
+        if len(json.dumps(execution_metadata).encode("utf-8")) > MAX_CONTRACT_FIELD_BYTES:
+            oversized_fields.append("execution_metadata")
 
         if oversized_fields:
             fields_str = ", ".join(oversized_fields)
@@ -2360,16 +2352,12 @@ class CoordinationMemory:
                     for rk in ("status", "outcome", "passed", "gate"):
                         if rk in res_raw:
                             rv = res_raw[rk]
-                            if isinstance(rv, str):
-                                res_proj[rk] = rv[:100]
-                            elif isinstance(rv, (int, float, bool)):
+                            if isinstance(rv, (str, int, float, bool)):
                                 res_proj[rk] = rv
                     if "evidence" in res_raw or "evidence_refs" in res_raw:
                         res_proj["has_evidence"] = True
                     summary["result"] = res_proj
-                elif isinstance(res_raw, str):
-                    summary["result"] = res_raw[:100]
-                elif isinstance(res_raw, (int, float, bool)):
+                elif isinstance(res_raw, (str, int, float, bool)):
                     summary["result"] = res_raw
                 summary["has_evidence"] = bool(
                     handoff.get("evidence")
@@ -2387,9 +2375,7 @@ class CoordinationMemory:
                     e_summary[:200] + "... [truncated]" if len(e_summary) > 200 else e_summary
                 )
             kind = payload.get("kind") or payload.get("report_kind")
-            if isinstance(kind, str):
-                summary["report_kind"] = kind[:100]
-            elif isinstance(kind, (int, float, bool)):
+            if isinstance(kind, (str, int, float, bool)):
                 summary["report_kind"] = kind
             summary["has_evidence"] = True
         elif event_type == "gate_result":
@@ -2399,33 +2385,29 @@ class CoordinationMemory:
                 for k in ("name", "kind", "id", "status"):
                     if k in gate_raw:
                         gv = gate_raw[k]
-                        if isinstance(gv, str):
-                            gate_summary[k] = gv[:100]
-                        elif isinstance(gv, (int, float, bool)):
+                        if isinstance(gv, (str, int, float, bool)):
                             gate_summary[k] = gv
                 if "evidence" in gate_raw or "evidence_refs" in gate_raw:
                     gate_summary["has_evidence"] = True
                 summary["gate"] = gate_summary
-            elif isinstance(gate_raw, str):
-                summary["gate"] = gate_raw[:100]
+            elif isinstance(gate_raw, (str, int, float, bool)):
+                summary["gate"] = gate_raw
 
             passed = payload.get("passed")
-            if isinstance(passed, (int, float, bool)):
+            if isinstance(passed, (int, float, bool, str)):
                 summary["passed"] = passed
-            elif isinstance(passed, str):
-                summary["passed"] = passed[:50]
         elif event_type == "attention_raised":
             attention = payload.get("attention", {})
             if isinstance(attention, dict):
                 level = attention.get("level")
-                if isinstance(level, str):
-                    summary["level"] = level[:50]
+                if isinstance(level, (str, int, float, bool)):
+                    summary["level"] = level
                 dedupe = attention.get("dedupe_key")
-                if isinstance(dedupe, str):
-                    summary["dedupe_key"] = dedupe[:100]
+                if isinstance(dedupe, (str, int, float, bool)):
+                    summary["dedupe_key"] = dedupe
                 reason = attention.get("reason_code")
-                if isinstance(reason, str):
-                    summary["reason_code"] = reason[:100]
+                if isinstance(reason, (str, int, float, bool)):
+                    summary["reason_code"] = reason
                 why = attention.get("why_now")
                 if isinstance(why, str):
                     summary["why_now"] = why[:200] + "... [truncated]" if len(why) > 200 else why
@@ -2434,8 +2416,8 @@ class CoordinationMemory:
                     summary["recommended_action"] = rec[:200]
         elif event_type == "intervention_requested":
             ik = payload.get("intervention_kind")
-            if isinstance(ik, str):
-                summary["intervention_kind"] = ik[:100]
+            if isinstance(ik, (str, int, float, bool)):
+                summary["intervention_kind"] = ik
             prompt = payload.get("prompt")
             if isinstance(prompt, str):
                 summary["prompt_preview"] = (
@@ -2454,14 +2436,10 @@ class CoordinationMemory:
             brief = payload.get("brief", {})
             if isinstance(brief, dict):
                 stage = brief.get("current_stage")
-                if isinstance(stage, str):
-                    summary["current_stage"] = stage[:100]
-                elif isinstance(stage, (int, float, bool)):
+                if isinstance(stage, (str, int, float, bool)):
                     summary["current_stage"] = stage
             trigger = payload.get("trigger")
-            if isinstance(trigger, str):
-                summary["trigger"] = trigger[:100]
-            elif isinstance(trigger, (int, float, bool)):
+            if isinstance(trigger, (str, int, float, bool)):
                 summary["trigger"] = trigger
         elif event_type in ("run_heartbeat", "heartbeat_run"):
             summary["heartbeat"] = True
