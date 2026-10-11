@@ -2339,35 +2339,42 @@ class CoordinationMemory:
 
         summary: dict[str, Any] = {}
         if event_type == "handoff_submitted":
-            handoff = payload.get("handoff", {})
-            if isinstance(handoff, dict):
-                h_summary = handoff.get("summary")
-                if isinstance(h_summary, str):
-                    summary["summary"] = (
-                        h_summary[:200] + "... [truncated]" if len(h_summary) > 200 else h_summary
-                    )
-                res_raw = handoff.get("result")
-                if isinstance(res_raw, dict):
-                    res_proj: dict[str, Any] = {}
-                    for rk in ("status", "outcome", "passed", "gate"):
-                        if rk in res_raw:
-                            rv = res_raw[rk]
-                            if isinstance(rv, (str, int, float, bool)):
-                                res_proj[rk] = rv
-                    if "evidence" in res_raw or "evidence_refs" in res_raw:
-                        res_proj["has_evidence"] = True
-                    summary["result"] = res_proj
-                elif isinstance(res_raw, (str, int, float, bool)):
-                    summary["result"] = res_raw
-                summary["has_evidence"] = bool(
-                    handoff.get("evidence")
-                    or handoff.get("evidence_refs")
-                    or (
-                        isinstance(res_raw, dict)
-                        and (res_raw.get("evidence") or res_raw.get("evidence_refs"))
-                    )
+            handoff = payload.get("handoff")
+            if not isinstance(handoff, dict):
+                handoff = payload
+            h_summary = handoff.get("summary")
+            if isinstance(h_summary, str):
+                summary["summary"] = (
+                    h_summary[:200] + "... [truncated]" if len(h_summary) > 200 else h_summary
                 )
-                summary["has_brief"] = bool(handoff.get("brief"))
+            res_raw = handoff.get("result")
+            if isinstance(res_raw, dict):
+                res_proj: dict[str, Any] = {}
+                for rk in ("status", "outcome", "passed", "gate"):
+                    if rk in res_raw:
+                        rv = res_raw[rk]
+                        if isinstance(rv, str):
+                            res_proj[rk] = rv[:100] + "... [truncated]" if len(rv) > 100 else rv
+                        elif isinstance(rv, (int, float, bool)):
+                            res_proj[rk] = rv
+                if "evidence" in res_raw or "evidence_refs" in res_raw:
+                    res_proj["has_evidence"] = True
+                summary["result"] = res_proj
+            elif isinstance(res_raw, str):
+                summary["result"] = (
+                    res_raw[:200] + "... [truncated]" if len(res_raw) > 200 else res_raw
+                )
+            elif isinstance(res_raw, (int, float, bool)):
+                summary["result"] = res_raw
+            summary["has_evidence"] = bool(
+                handoff.get("evidence")
+                or handoff.get("evidence_refs")
+                or (
+                    isinstance(res_raw, dict)
+                    and (res_raw.get("evidence") or res_raw.get("evidence_refs"))
+                )
+            )
+            summary["has_brief"] = bool(handoff.get("brief"))
         elif event_type == "evidence_report":
             e_summary = payload.get("summary")
             if isinstance(e_summary, str):
@@ -2375,7 +2382,9 @@ class CoordinationMemory:
                     e_summary[:200] + "... [truncated]" if len(e_summary) > 200 else e_summary
                 )
             kind = payload.get("kind") or payload.get("report_kind")
-            if isinstance(kind, (str, int, float, bool)):
+            if isinstance(kind, str):
+                summary["report_kind"] = kind[:100] + "... [truncated]" if len(kind) > 100 else kind
+            elif isinstance(kind, (int, float, bool)):
                 summary["report_kind"] = kind
             summary["has_evidence"] = True
         elif event_type == "gate_result":
@@ -2385,38 +2394,56 @@ class CoordinationMemory:
                 for k in ("name", "kind", "id", "status"):
                     if k in gate_raw:
                         gv = gate_raw[k]
-                        if isinstance(gv, (str, int, float, bool)):
+                        if isinstance(gv, str):
+                            gate_summary[k] = gv[:100] + "... [truncated]" if len(gv) > 100 else gv
+                        elif isinstance(gv, (int, float, bool)):
                             gate_summary[k] = gv
                 if "evidence" in gate_raw or "evidence_refs" in gate_raw:
                     gate_summary["has_evidence"] = True
                 summary["gate"] = gate_summary
-            elif isinstance(gate_raw, (str, int, float, bool)):
+            elif isinstance(gate_raw, str):
+                summary["gate"] = (
+                    gate_raw[:100] + "... [truncated]" if len(gate_raw) > 100 else gate_raw
+                )
+            elif isinstance(gate_raw, (int, float, bool)):
                 summary["gate"] = gate_raw
 
             passed = payload.get("passed")
-            if isinstance(passed, (int, float, bool, str)):
+            if isinstance(passed, (int, float, bool)):
                 summary["passed"] = passed
+            elif isinstance(passed, str):
+                summary["passed"] = passed[:50] + "... [truncated]" if len(passed) > 50 else passed
         elif event_type == "attention_raised":
             attention = payload.get("attention", {})
             if isinstance(attention, dict):
                 level = attention.get("level")
-                if isinstance(level, (str, int, float, bool)):
+                if isinstance(level, str):
+                    summary["level"] = level[:50] + "... [truncated]" if len(level) > 50 else level
+                elif isinstance(level, (int, float, bool)):
                     summary["level"] = level
                 dedupe = attention.get("dedupe_key")
                 if isinstance(dedupe, (str, int, float, bool)):
                     summary["dedupe_key"] = dedupe
                 reason = attention.get("reason_code")
-                if isinstance(reason, (str, int, float, bool)):
+                if isinstance(reason, str):
+                    summary["reason_code"] = (
+                        reason[:100] + "... [truncated]" if len(reason) > 100 else reason
+                    )
+                elif isinstance(reason, (int, float, bool)):
                     summary["reason_code"] = reason
                 why = attention.get("why_now")
                 if isinstance(why, str):
                     summary["why_now"] = why[:200] + "... [truncated]" if len(why) > 200 else why
                 rec = attention.get("recommended_action")
                 if isinstance(rec, str):
-                    summary["recommended_action"] = rec[:200]
+                    summary["recommended_action"] = (
+                        rec[:200] + "... [truncated]" if len(rec) > 200 else rec
+                    )
         elif event_type == "intervention_requested":
             ik = payload.get("intervention_kind")
-            if isinstance(ik, (str, int, float, bool)):
+            if isinstance(ik, str):
+                summary["intervention_kind"] = ik[:100] + "... [truncated]" if len(ik) > 100 else ik
+            elif isinstance(ik, (int, float, bool)):
                 summary["intervention_kind"] = ik
             prompt = payload.get("prompt")
             if isinstance(prompt, str):
@@ -2436,10 +2463,18 @@ class CoordinationMemory:
             brief = payload.get("brief", {})
             if isinstance(brief, dict):
                 stage = brief.get("current_stage")
-                if isinstance(stage, (str, int, float, bool)):
+                if isinstance(stage, str):
+                    summary["current_stage"] = (
+                        stage[:100] + "... [truncated]" if len(stage) > 100 else stage
+                    )
+                elif isinstance(stage, (int, float, bool)):
                     summary["current_stage"] = stage
             trigger = payload.get("trigger")
-            if isinstance(trigger, (str, int, float, bool)):
+            if isinstance(trigger, str):
+                summary["trigger"] = (
+                    trigger[:100] + "... [truncated]" if len(trigger) > 100 else trigger
+                )
+            elif isinstance(trigger, (int, float, bool)):
                 summary["trigger"] = trigger
         elif event_type in ("run_heartbeat", "heartbeat_run"):
             summary["heartbeat"] = True
@@ -2457,7 +2492,11 @@ class CoordinationMemory:
                 )
             status_val = payload.get("status")
             if isinstance(status_val, str):
-                summary["status"] = status_val[:50]
+                summary["status"] = (
+                    status_val[:50] + "... [truncated]" if len(status_val) > 50 else status_val
+                )
+            elif isinstance(status_val, (int, float, bool)):
+                summary["status"] = status_val
         else:
             for preview_key in ("summary", "note", "description", "title", "reason"):
                 val = payload.get(preview_key)

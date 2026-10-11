@@ -1003,3 +1003,36 @@ def test_contract_preserves_actor_binding_identity(tmp_path: Path) -> None:
     assert detail["assignment"]["metadata"]["session_bind"]["target_actor_id"] == intended_actor
     contract = memory.get_assignment_contract("identity-task")
     assert contract["execution_metadata"]["session_bind"]["target_actor_id"] == intended_actor
+
+
+def test_handoff_result_text_remains_a_bounded_summary(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    assignment = memory.create_assignment(
+        assignment_id="handoff-text-task",
+        title="Handoff text task",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claim = memory.claim_assignment(
+        assignment_id="handoff-text-task",
+        actor_id="worker",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    long_result = "passed; execution details: " + "Detailed result log. " * 4000
+    event = memory.submit_handoff(
+        assignment_id="handoff-text-task",
+        actor_id="worker",
+        actor_role="agent",
+        base_revision=claim["revision"],
+        payload={"handoff": {"summary": "Ready for review", "result": long_result}},
+    )
+    full = memory.get_event_detail(event["event_id"])
+    assert full["payload"]["handoff"]["result"] == long_result
+    page = memory.list_assignment_events("handoff-text-task", after_sequence=event["sequence"] - 1)
+    assert len(page["events"]) == 1
+    assert len(json.dumps(page)) < 4096
+    summary_result = page["events"][0]["payload_summary"]["result"]
+    assert "... [truncated]" in summary_result
+    assert len(summary_result) <= 220
