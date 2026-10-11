@@ -2004,14 +2004,60 @@ class CoordinationMemory:
                     "target_role",
                     "session_ref",
                 ):
-                    if bk in value and isinstance(value[bk], (str, int, bool)):
-                        bind_summary[bk] = value[bk]
+                    if bk in value:
+                        bv = value[bk]
+                        if isinstance(bv, str):
+                            bind_summary[bk] = bv[:200]
+                        elif isinstance(bv, (int, float, bool)):
+                            bind_summary[bk] = bv
                 omitted_bind_keys = [bk for bk in value if bk not in bind_summary]
                 if omitted_bind_keys:
                     bind_summary["omitted_bind_keys"] = sorted(omitted_bind_keys)
                 execution_metadata["session_bind"] = bind_summary
-            elif key in EXECUTION_METADATA_WHITELIST:
-                execution_metadata[key] = value
+            elif key == "labels":
+                if isinstance(value, dict):
+                    proj_labels: dict[str, Any] = {}
+                    omitted_label_keys: list[str] = []
+                    for lk, lv in value.items():
+                        if isinstance(lv, str):
+                            proj_labels[str(lk)[:100]] = lv[:200]
+                        elif isinstance(lv, (int, float, bool)):
+                            proj_labels[str(lk)[:100]] = lv
+                        else:
+                            omitted_label_keys.append(str(lk))
+                    if omitted_label_keys:
+                        proj_labels["omitted_label_keys"] = sorted(omitted_label_keys)
+                    execution_metadata["labels"] = proj_labels
+                elif isinstance(value, list):
+                    execution_metadata["labels"] = [
+                        str(item)[:100]
+                        for item in value
+                        if isinstance(item, (str, int, float, bool))
+                    ][:50]
+                elif isinstance(value, (str, int, float, bool)):
+                    execution_metadata["labels"] = str(value)[:200]
+            elif key == "tags":
+                if isinstance(value, list):
+                    execution_metadata["tags"] = [
+                        str(t)[:100] for t in value if isinstance(t, (str, int, float, bool))
+                    ][:50]
+                elif isinstance(value, (str, int, float, bool)):
+                    execution_metadata["tags"] = [str(value)[:100]]
+            elif key in ("assigned_actor_hint", "target_actor_id", "task_type", "phase_key"):
+                if isinstance(value, str):
+                    execution_metadata[key] = value[:100]
+                elif isinstance(value, (int, float, bool)):
+                    execution_metadata[key] = value
+            elif key in (
+                "timeout_seconds",
+                "lease_duration_seconds",
+                "priority",
+                "created_by_actor_id",
+            ):
+                if isinstance(value, (int, float, bool)):
+                    execution_metadata[key] = value
+                elif isinstance(value, str):
+                    execution_metadata[key] = value[:50]
 
         omitted_metadata_keys = [
             k for k in raw_metadata if k not in EXECUTION_METADATA_WHITELIST and k != "context_refs"
@@ -2305,71 +2351,145 @@ class CoordinationMemory:
             if isinstance(handoff, dict):
                 h_summary = handoff.get("summary")
                 if isinstance(h_summary, str):
-                    summary["summary"] = h_summary[:200]
-                summary["result"] = handoff.get("result")
+                    summary["summary"] = (
+                        h_summary[:200] + "... [truncated]" if len(h_summary) > 200 else h_summary
+                    )
+                res_raw = handoff.get("result")
+                if isinstance(res_raw, dict):
+                    res_proj: dict[str, Any] = {}
+                    for rk in ("status", "outcome", "passed", "gate"):
+                        if rk in res_raw:
+                            rv = res_raw[rk]
+                            if isinstance(rv, str):
+                                res_proj[rk] = rv[:100]
+                            elif isinstance(rv, (int, float, bool)):
+                                res_proj[rk] = rv
+                    if "evidence" in res_raw or "evidence_refs" in res_raw:
+                        res_proj["has_evidence"] = True
+                    summary["result"] = res_proj
+                elif isinstance(res_raw, str):
+                    summary["result"] = res_raw[:100]
+                elif isinstance(res_raw, (int, float, bool)):
+                    summary["result"] = res_raw
                 summary["has_evidence"] = bool(
-                    handoff.get("evidence") or handoff.get("evidence_refs")
+                    handoff.get("evidence")
+                    or handoff.get("evidence_refs")
+                    or (
+                        isinstance(res_raw, dict)
+                        and (res_raw.get("evidence") or res_raw.get("evidence_refs"))
+                    )
                 )
                 summary["has_brief"] = bool(handoff.get("brief"))
         elif event_type == "evidence_report":
             e_summary = payload.get("summary")
             if isinstance(e_summary, str):
-                summary["summary"] = e_summary[:200]
-            summary["report_kind"] = payload.get("kind")
+                summary["summary"] = (
+                    e_summary[:200] + "... [truncated]" if len(e_summary) > 200 else e_summary
+                )
+            kind = payload.get("kind") or payload.get("report_kind")
+            if isinstance(kind, str):
+                summary["report_kind"] = kind[:100]
+            elif isinstance(kind, (int, float, bool)):
+                summary["report_kind"] = kind
             summary["has_evidence"] = True
         elif event_type == "gate_result":
             gate_raw = payload.get("gate")
             if isinstance(gate_raw, dict):
                 gate_summary: dict[str, Any] = {}
                 for k in ("name", "kind", "id", "status"):
-                    if k in gate_raw and isinstance(gate_raw[k], (str, int, bool)):
-                        gate_summary[k] = gate_raw[k]
+                    if k in gate_raw:
+                        gv = gate_raw[k]
+                        if isinstance(gv, str):
+                            gate_summary[k] = gv[:100]
+                        elif isinstance(gv, (int, float, bool)):
+                            gate_summary[k] = gv
                 if "evidence" in gate_raw or "evidence_refs" in gate_raw:
                     gate_summary["has_evidence"] = True
                 summary["gate"] = gate_summary
             elif isinstance(gate_raw, str):
                 summary["gate"] = gate_raw[:100]
-            summary["passed"] = payload.get("passed")
+
+            passed = payload.get("passed")
+            if isinstance(passed, (int, float, bool)):
+                summary["passed"] = passed
+            elif isinstance(passed, str):
+                summary["passed"] = passed[:50]
         elif event_type == "attention_raised":
             attention = payload.get("attention", {})
             if isinstance(attention, dict):
-                summary["level"] = attention.get("level")
-                summary["dedupe_key"] = attention.get("dedupe_key")
-                summary["reason_code"] = attention.get("reason_code")
+                level = attention.get("level")
+                if isinstance(level, str):
+                    summary["level"] = level[:50]
+                dedupe = attention.get("dedupe_key")
+                if isinstance(dedupe, str):
+                    summary["dedupe_key"] = dedupe[:100]
+                reason = attention.get("reason_code")
+                if isinstance(reason, str):
+                    summary["reason_code"] = reason[:100]
                 why = attention.get("why_now")
                 if isinstance(why, str):
                     summary["why_now"] = why[:200] + "... [truncated]" if len(why) > 200 else why
+                rec = attention.get("recommended_action")
+                if isinstance(rec, str):
+                    summary["recommended_action"] = rec[:200]
         elif event_type == "intervention_requested":
-            summary["intervention_kind"] = payload.get("intervention_kind")
+            ik = payload.get("intervention_kind")
+            if isinstance(ik, str):
+                summary["intervention_kind"] = ik[:100]
             prompt = payload.get("prompt")
             if isinstance(prompt, str):
-                summary["prompt_preview"] = prompt[:200]
+                summary["prompt_preview"] = (
+                    prompt[:200] + "... [truncated]" if len(prompt) > 200 else prompt
+                )
             summary["has_decision_packet"] = bool(payload.get("decision_packet"))
         elif event_type == "intervention_responded":
             resp = payload.get("response")
             if isinstance(resp, str):
-                summary["response_preview"] = resp[:200]
+                summary["response_preview"] = (
+                    resp[:200] + "... [truncated]" if len(resp) > 200 else resp
+                )
+            elif isinstance(resp, (int, float, bool)):
+                summary["response_preview"] = str(resp)
         elif event_type == "checkpoint_run":
             brief = payload.get("brief", {})
             if isinstance(brief, dict):
-                summary["current_stage"] = brief.get("current_stage")
-            summary["trigger"] = payload.get("trigger")
+                stage = brief.get("current_stage")
+                if isinstance(stage, str):
+                    summary["current_stage"] = stage[:100]
+                elif isinstance(stage, (int, float, bool)):
+                    summary["current_stage"] = stage
+            trigger = payload.get("trigger")
+            if isinstance(trigger, str):
+                summary["trigger"] = trigger[:100]
+            elif isinstance(trigger, (int, float, bool)):
+                summary["trigger"] = trigger
         elif event_type in ("run_heartbeat", "heartbeat_run"):
             summary["heartbeat"] = True
+            attempt = payload.get("attempt")
+            if isinstance(attempt, (int, float, bool)):
+                summary["attempt"] = attempt
         elif (
             event_type in ("integrator_accepted", "integrator_rejected", "needs_fix")
             or "decision_note" in payload
         ):
             note = payload.get("decision_note")
             if isinstance(note, str):
-                summary["decision_note"] = note[:200]
+                summary["decision_note"] = (
+                    note[:200] + "... [truncated]" if len(note) > 200 else note
+                )
+            status_val = payload.get("status")
+            if isinstance(status_val, str):
+                summary["status"] = status_val[:50]
         else:
-            for preview_key in ("summary", "note", "description", "title"):
+            for preview_key in ("summary", "note", "description", "title", "reason"):
                 val = payload.get(preview_key)
                 if isinstance(val, str):
-                    summary[preview_key] = val[:200]
+                    summary[preview_key] = val[:200] + "... [truncated]" if len(val) > 200 else val
                     break
-            summary["payload_keys"] = sorted(str(k) for k in payload)[:10]
+                elif isinstance(val, (int, float, bool)):
+                    summary[preview_key] = val
+                    break
+            summary["payload_keys"] = sorted(str(k)[:50] for k in payload)[:10]
 
         return summary
 

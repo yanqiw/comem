@@ -880,18 +880,93 @@ def test_review_contract_projects_session_binding_fields(tmp_path: Path) -> None
     assert large_detail not in json.dumps(contract)
 
 
-def test_review_init_keeps_current_harness_protocol_semantics(tmp_path: Path) -> None:
-    source_agents = Path(
-        "/Users/frankwang/orca/workspaces/ai-studio/SynAgent-版本-TDLC-Portal-设计和实施/AGENTS.md"
-    )
-    current = source_agents.read_text(encoding="utf-8")
+def test_scaffold_init_preserves_harness_protocol_semantics(tmp_path: Path) -> None:
+    # 1. Test clean init in an empty workspace
+    agents_path = tmp_path / "AGENTS.md"
+    run_init(tmp_path, tools=["codex"])
+    generated = agents_path.read_text(encoding="utf-8")
     required = [
         "Reuse the user's existing choice;",
         "Run events such as heartbeat, binding and",
         "Follow\n`harness/WORKFLOW.md`",
+        "get_assignment_contract",
+        "get_assignment_state",
+        "list_assignment_events",
     ]
-    assert all(text in current for text in required)
-    (tmp_path / "AGENTS.md").write_text(current, encoding="utf-8")
-    run_init(tmp_path, tools=["codex"])
-    generated = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert all(text in generated for text in required)
+
+    # 2. Test idempotent update preserving existing pre/post content
+    pre_content = "# Project Custom Rules\n\nExisting developer guidelines.\n\n"
+    post_content = "\n\n## Local Environment Notes\n\nSpecific local setup.\n"
+    sample_initial = pre_content + generated + post_content
+    agents_path.write_text(sample_initial, encoding="utf-8")
+
+    run_init(tmp_path, tools=["codex"])
+    updated = agents_path.read_text(encoding="utf-8")
+    assert updated.startswith(pre_content)
+    assert updated.endswith(post_content)
+    assert all(text in updated for text in required)
+
+
+def test_handoff_result_does_not_echo_nested_evidence(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    assignment = memory.create_assignment(
+        assignment_id="handoff-nested-evidence-task",
+        title="Handoff nested evidence",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claim = memory.claim_assignment(
+        assignment_id="handoff-nested-evidence-task",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    large_detail = "Handoff result execution log. " * 3000
+    event = memory.submit_handoff(
+        assignment_id="handoff-nested-evidence-task",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=claim["revision"],
+        payload={
+            "handoff": {
+                "summary": "Ready for review",
+                "result": {"status": "passed", "evidence": {"log": large_detail}},
+            }
+        },
+    )
+    page = memory.list_assignment_events(
+        "handoff-nested-evidence-task", after_sequence=event["sequence"] - 1
+    )
+    assert len(page["events"]) == 1
+    assert large_detail not in json.dumps(page)
+    assert len(json.dumps(page)) < 4096
+    summary = page["events"][0]["payload_summary"]
+    assert summary["result"]["status"] == "passed"
+    assert summary["result"]["has_evidence"] is True
+    assert summary["has_evidence"] is True
+
+
+def test_contract_does_not_echo_arbitrary_label_objects(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    large_detail = "Label-associated execution log. " * 3000
+    memory.create_assignment(
+        assignment_id="label-objects-task",
+        title="Label objects task",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        metadata={
+            "labels": {"category": "review", "evidence": {"log": large_detail}},
+            "tags": ["alpha", "beta", "large_" * 100],
+        },
+    )
+    contract = memory.get_assignment_contract("label-objects-task")
+    assert large_detail not in json.dumps(contract)
+    labels = contract["execution_metadata"]["labels"]
+    assert labels["category"] == "review"
+    assert "log" not in labels
+    assert "evidence" in labels.get("omitted_label_keys", [])
