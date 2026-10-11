@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from coordination_memory_mcp.scaffold import run_init
 from coordination_memory_mcp.server import build_mcp_server
 from coordination_memory_mcp.store import (
     MAX_CONTRACT_FIELD_BYTES,
@@ -626,9 +627,7 @@ def test_summary_does_not_copy_evidence_and_full_detail_available(tmp_path: Path
 
     # list_assignment_events returns lightweight summary
     paged = memory.list_assignment_events("evidence-task", after_sequence=0, limit=10)
-    handoff_summary = next(
-        e for e in paged["events"] if e["event_id"] == handoff["event_id"]
-    )
+    handoff_summary = next(e for e in paged["events"] if e["event_id"] == handoff["event_id"])
     payload_summary = handoff_summary["payload_summary"]
 
     assert payload_summary["summary"] == "All tests passed with flying colors"
@@ -725,3 +724,174 @@ def test_existing_detail_endpoint_remains_backward_compatible(tmp_path: Path) ->
     assert len(detail["runs"]) == 1
     assert len(detail["events"]) == 3
     assert detail["events"][2]["payload"] == {"large": sentinel}
+
+
+def test_review_pending_reviews_are_not_silently_lost(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    assignment = memory.create_assignment(
+        assignment_id="review-task-lost",
+        title="Review lightweight reads",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claim = memory.claim_assignment(
+        assignment_id="review-task-lost",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    revision = claim["revision"]
+    expected_ids = set()
+    for index in range(21):
+        event = memory.append_event(
+            assignment_id="review-task-lost",
+            actor_id="agent-1",
+            actor_role="agent",
+            base_revision=revision,
+            event_type="evidence_report",
+            status="observed",
+            payload={"summary": f"Evidence {index}"},
+        )
+        revision = event["assignment_revision"]
+        expected_ids.add(event["event_id"])
+    state = memory.get_assignment_state("review-task-lost")
+    actual_ids = {item["event_id"] for item in state["pending_items"]["reviews"]}
+    assert actual_ids == expected_ids or state.get("pending_reviews_has_more") is True
+    assert state.get("pending_reviews_count") == 21
+    assert "pending_reviews_notice" in state
+
+
+def test_review_finished_run_intervention_is_not_current(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    assignment = memory.create_assignment(
+        assignment_id="review-task-intervention",
+        title="Review lightweight reads",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claim = memory.claim_assignment(
+        assignment_id="review-task-intervention",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    memory.request_intervention(
+        run_id=claim["active_run_id"],
+        actor_id="agent-1",
+        actor_role="agent",
+        prompt="Review the eventual result",
+        intervention_kind="review",
+    )
+    memory.submit_handoff(
+        assignment_id="review-task-intervention",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=claim["revision"],
+        payload={"summary": "Ready for review"},
+    )
+    assert memory.get_attention_board("default")["counts"]["red"] == 0
+    state = memory.get_assignment_state("review-task-intervention")
+    assert state["active_run"]["status"] == "completed_gate_passed"
+    assert state["pending_items"]["interventions"] == []
+
+
+def test_review_state_does_not_echo_large_attention_text(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    assignment = memory.create_assignment(
+        assignment_id="review-task-attention",
+        title="Review lightweight reads",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claim = memory.claim_assignment(
+        assignment_id="review-task-attention",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    baseline_size = len(json.dumps(memory.get_assignment_state("review-task-attention")))
+    memory.raise_attention(
+        run_id=claim["active_run_id"],
+        actor_id="agent-1",
+        actor_role="agent",
+        client_update_id="review-attention",
+        level="yellow",
+        target="human",
+        dedupe_key="review-large-text",
+        reason_code="review",
+        why_now="Large attention explanation. " * 3000,
+        recommended_action="Inspect referenced event",
+        source_event_ids=[],
+    )
+    state = memory.get_assignment_state("review-task-attention")
+    assert len(json.dumps(state)) < baseline_size + 2048
+
+
+def test_review_event_summary_does_not_echo_arbitrary_gate_object(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    assignment = memory.create_assignment(
+        assignment_id="review-task-gate",
+        title="Review lightweight reads",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+    )
+    claim = memory.claim_assignment(
+        assignment_id="review-task-gate",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=assignment["revision"],
+    )
+    event = memory.append_event(
+        assignment_id="review-task-gate",
+        actor_id="agent-1",
+        actor_role="agent",
+        base_revision=claim["revision"],
+        event_type="gate_result",
+        status="observed",
+        payload={"gate": {"name": "local", "evidence": "Large gate log. " * 5000}, "passed": True},
+    )
+    page = memory.list_assignment_events("review-task-gate", after_sequence=event["sequence"] - 1)
+    assert len(page["events"]) == 1
+    assert len(json.dumps(page)) < 4096
+
+
+def test_review_contract_projects_session_binding_fields(tmp_path: Path) -> None:
+    memory = open_memory(tmp_path)
+    _setup_base_actors(memory)
+    large_detail = "Binding evidence log. " * 3000
+    memory.create_assignment(
+        assignment_id="review-task-session-bind",
+        title="Review lightweight reads",
+        actor_id="integrator",
+        actor_role="integrator",
+        base_revision=0,
+        metadata={"session_bind": {"target_actor_id": "agent-1", "evidence": large_detail}},
+    )
+    contract = memory.get_assignment_contract("review-task-session-bind")
+    assert contract["execution_metadata"]["session_bind"]["target_actor_id"] == "agent-1"
+    assert large_detail not in json.dumps(contract)
+
+
+def test_review_init_keeps_current_harness_protocol_semantics(tmp_path: Path) -> None:
+    source_agents = Path(
+        "/Users/frankwang/orca/workspaces/ai-studio/SynAgent-版本-TDLC-Portal-设计和实施/AGENTS.md"
+    )
+    current = source_agents.read_text(encoding="utf-8")
+    required = [
+        "Reuse the user's existing choice;",
+        "Run events such as heartbeat, binding and",
+        "Follow\n`harness/WORKFLOW.md`",
+    ]
+    assert all(text in current for text in required)
+    (tmp_path / "AGENTS.md").write_text(current, encoding="utf-8")
+    run_init(tmp_path, tools=["codex"])
+    generated = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
+    assert all(text in generated for text in required)

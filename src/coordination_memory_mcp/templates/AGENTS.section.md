@@ -88,8 +88,9 @@ changes assignment or run status.
 
 ### Execution mode selection
 
-After a Codex Integrator creates a workspace, team, and assignments, ask the
-user to choose one execution mode before starting work:
+After a Codex Integrator creates a workspace, team, and assignments, establish
+one execution mode before starting work. Reuse the user's existing choice;
+ask only when no choice has been made for this coordination setup:
 
 - `codex_subagent` (default) — the current Codex conversation remains the
   Integrator, starts Codex subagents as workers, and records claims,
@@ -186,9 +187,11 @@ started real Codex conversations otherwise.
 
 ### Optimistic concurrency
 
-Every mutating call carries `base_revision` (the revision you read) and bumps
-it. If a write is rejected as stale, re-read the current state and retry — do
-not force.
+Assignment mutations whose schema requires `base_revision` use the current
+revision and optimistic concurrency. Run events such as heartbeat, binding and
+checkpoint have their own schemas and may not increment assignment revision.
+Event sequence is distinct from assignment revision. If a write is rejected as
+stale, re-read the current task and ownership before retrying; do not force.
 
 ### Tool reference
 
@@ -219,5 +222,8 @@ invariants that cannot be self-certified, enforced by three gates: `seal`
 (objective self-healing loop), and `accept` (an independent acceptor signs off;
 the acceptor may not be an actor that ran a bound assignment).
 
-When unsure which tool to call, read `get_assignment_detail` /
-`get_contract_detail` first and follow the `next_action_hint`.
+When unsure which tool to call, check its current schema and the scoped board
+or review summary first. Read the selected assignment/contract detail when its
+contract, revision, history, or `next_action_hint` is needed. Prefer
+`get_assignment_contract` and `get_assignment_state` for focused reads. Follow
+`harness/WORKFLOW.md` for project context selection and handoff ordering.

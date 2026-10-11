@@ -1995,7 +1995,22 @@ class CoordinationMemory:
             execution_metadata["created_by_actor_id"] = row["created_by_actor_id"]
 
         for key, value in raw_metadata.items():
-            if key in EXECUTION_METADATA_WHITELIST:
+            if key == "session_bind" and isinstance(value, dict):
+                bind_summary: dict[str, Any] = {}
+                for bk in (
+                    "target_actor_id",
+                    "session_kind",
+                    "status",
+                    "target_role",
+                    "session_ref",
+                ):
+                    if bk in value and isinstance(value[bk], (str, int, bool)):
+                        bind_summary[bk] = value[bk]
+                omitted_bind_keys = [bk for bk in value if bk not in bind_summary]
+                if omitted_bind_keys:
+                    bind_summary["omitted_bind_keys"] = sorted(omitted_bind_keys)
+                execution_metadata["session_bind"] = bind_summary
+            elif key in EXECUTION_METADATA_WHITELIST:
                 execution_metadata[key] = value
 
         omitted_metadata_keys = [
@@ -2091,6 +2106,34 @@ class CoordinationMemory:
             ).fetchone()
             latest_event_sequence = int(max_seq_row["max_seq"]) if max_seq_row else 0
 
+            total_pending_reviews = int(
+                conn.execute(
+                    """
+                    select count(*) as count
+                    from events e
+                    where e.assignment_id = ?
+                      and e.status in ({reviewable_statuses})
+                      and e.event_type in ({reviewable_types})
+                      and not exists (
+                        select 1
+                        from events decision
+                        where decision.reviewed_event_id = e.event_id
+                          and decision.status in (
+                            'integrator_accepted', 'integrator_rejected', 'needs_fix'
+                          )
+                      )
+                    """.format(
+                        reviewable_statuses=",".join("?" for _ in REVIEWABLE_EVENT_STATUSES),
+                        reviewable_types=",".join("?" for _ in REVIEWABLE_EVENT_TYPES),
+                    ),
+                    (
+                        assignment_id,
+                        *tuple(sorted(REVIEWABLE_EVENT_STATUSES)),
+                        *tuple(sorted(REVIEWABLE_EVENT_TYPES)),
+                    ),
+                ).fetchone()["count"]
+            )
+
             review_rows = conn.execute(
                 """
                 select e.event_id, e.event_type, e.status, e.actor_id, e.actor_role,
@@ -2130,34 +2173,43 @@ class CoordinationMemory:
                 }
                 for r in review_rows
             ]
+            pending_reviews_has_more = total_pending_reviews > len(pending_reviews)
 
-            intervention_rows = conn.execute(
-                """
-                select e.event_id, e.event_type, e.actor_id, e.actor_role,
-                       e.created_at, e.sequence
-                from events e
-                where e.assignment_id = ?
-                  and e.event_type = 'intervention_requested'
-                  and not exists (
-                    select 1
-                    from events resp
-                    where resp.reviewed_event_id = e.event_id
-                      and resp.event_type = 'intervention_responded'
-                  )
-                order by e.sequence
-                """,
-                (assignment_id,),
-            ).fetchall()
-            pending_interventions = [
-                {
-                    "event_id": r["event_id"],
-                    "event_type": r["event_type"],
-                    "actor_id": r["actor_id"],
-                    "sequence": r["sequence"],
-                    "created_at": r["created_at"],
-                }
-                for r in intervention_rows
-            ]
+            pending_interventions = []
+            if (
+                row["status"] not in TERMINAL_ASSIGNMENT_STATUSES
+                and active_run_id
+                and run_row is not None
+                and run_row["status"] in {"awaiting_human", "awaiting_approval"}
+            ):
+                intervention_rows = conn.execute(
+                    """
+                    select e.event_id, e.event_type, e.actor_id, e.actor_role,
+                           e.created_at, e.sequence
+                    from events e
+                    where e.assignment_id = ?
+                      and e.run_id = ?
+                      and e.event_type = 'intervention_requested'
+                      and not exists (
+                        select 1
+                        from events resp
+                        where resp.reviewed_event_id = e.event_id
+                          and resp.event_type = 'intervention_responded'
+                      )
+                    order by e.sequence
+                    """,
+                    (assignment_id, active_run_id),
+                ).fetchall()
+                pending_interventions = [
+                    {
+                        "event_id": r["event_id"],
+                        "event_type": r["event_type"],
+                        "actor_id": r["actor_id"],
+                        "sequence": r["sequence"],
+                        "created_at": r["created_at"],
+                    }
+                    for r in intervention_rows
+                ]
 
             active_attentions: list[dict[str, Any]] = []
             if row["status"] not in TERMINAL_ASSIGNMENT_STATUSES:
@@ -2177,12 +2229,18 @@ class CoordinationMemory:
                     attention = att_payload.get("attention", {})
                     dedupe_key = attention.get("dedupe_key")
                     if dedupe_key:
+                        why = attention.get("why_now")
+                        why_now_preview = None
+                        if isinstance(why, str):
+                            why_now_preview = (
+                                why[:200] + "... [truncated]" if len(why) > 200 else why
+                            )
                         latest_by_key[(att_row["run_id"], dedupe_key)] = {
                             "event_id": att_row["event_id"],
                             "level": attention.get("level"),
                             "dedupe_key": dedupe_key,
                             "reason_code": attention.get("reason_code"),
-                            "why_now": attention.get("why_now"),
+                            "why_now": why_now_preview,
                             "sequence": att_row["sequence"],
                             "created_at": att_row["created_at"],
                         }
@@ -2196,9 +2254,7 @@ class CoordinationMemory:
                 "attentions": active_attentions,
             }
             pending_item_refs = [
-                item["event_id"]
-                for group in pending_items.values()
-                for item in group
+                item["event_id"] for group in pending_items.values() for item in group
             ]
 
             heartbeat_at = active_run_info["heartbeat_at"] if active_run_info else None
@@ -2208,7 +2264,7 @@ class CoordinationMemory:
                 else row["lease_expires_at"]
             )
 
-            return {
+            state: dict[str, Any] = {
                 "assignment_id": row["assignment_id"],
                 "workspace_id": row["workspace_id"],
                 "team_id": row["team_id"],
@@ -2223,7 +2279,17 @@ class CoordinationMemory:
                 "latest_event_sequence": latest_event_sequence,
                 "pending_items": pending_items,
                 "pending_item_refs": pending_item_refs,
+                "pending_reviews_count": total_pending_reviews,
+                "pending_reviews_has_more": pending_reviews_has_more,
             }
+            if pending_reviews_has_more:
+                state["pending_reviews_notice"] = (
+                    f"Showing first {len(pending_reviews)} of "
+                    f"{total_pending_reviews} pending reviews. "
+                    f"Use list_pending_reviews(team_id='{row['team_id']}') "
+                    "or list_assignment_events to inspect all items."
+                )
+            return state
 
     def _summarize_event_payload(
         self,
@@ -2252,7 +2318,17 @@ class CoordinationMemory:
             summary["report_kind"] = payload.get("kind")
             summary["has_evidence"] = True
         elif event_type == "gate_result":
-            summary["gate"] = payload.get("gate")
+            gate_raw = payload.get("gate")
+            if isinstance(gate_raw, dict):
+                gate_summary: dict[str, Any] = {}
+                for k in ("name", "kind", "id", "status"):
+                    if k in gate_raw and isinstance(gate_raw[k], (str, int, bool)):
+                        gate_summary[k] = gate_raw[k]
+                if "evidence" in gate_raw or "evidence_refs" in gate_raw:
+                    gate_summary["has_evidence"] = True
+                summary["gate"] = gate_summary
+            elif isinstance(gate_raw, str):
+                summary["gate"] = gate_raw[:100]
             summary["passed"] = payload.get("passed")
         elif event_type == "attention_raised":
             attention = payload.get("attention", {})
@@ -2262,7 +2338,7 @@ class CoordinationMemory:
                 summary["reason_code"] = attention.get("reason_code")
                 why = attention.get("why_now")
                 if isinstance(why, str):
-                    summary["why_now"] = why[:200]
+                    summary["why_now"] = why[:200] + "... [truncated]" if len(why) > 200 else why
         elif event_type == "intervention_requested":
             summary["intervention_kind"] = payload.get("intervention_kind")
             prompt = payload.get("prompt")
@@ -2354,21 +2430,23 @@ class CoordinationMemory:
         for r in paged_rows:
             raw_payload = json.loads(r["payload_json"])
             payload_summary = self._summarize_event_payload(r["event_type"], raw_payload)
-            events_summary.append({
-                "sequence": r["sequence"],
-                "event_id": r["event_id"],
-                "assignment_id": r["assignment_id"],
-                "run_id": r["run_id"],
-                "event_type": r["event_type"],
-                "status": r["status"],
-                "actor_id": r["actor_id"],
-                "actor_role": r["actor_role"],
-                "reviewed_event_id": r["reviewed_event_id"],
-                "assignment_revision": r["assignment_revision"],
-                "safety_label": r["safety_label"],
-                "created_at": r["created_at"],
-                "payload_summary": payload_summary,
-            })
+            events_summary.append(
+                {
+                    "sequence": r["sequence"],
+                    "event_id": r["event_id"],
+                    "assignment_id": r["assignment_id"],
+                    "run_id": r["run_id"],
+                    "event_type": r["event_type"],
+                    "status": r["status"],
+                    "actor_id": r["actor_id"],
+                    "actor_role": r["actor_role"],
+                    "reviewed_event_id": r["reviewed_event_id"],
+                    "assignment_revision": r["assignment_revision"],
+                    "safety_label": r["safety_label"],
+                    "created_at": r["created_at"],
+                    "payload_summary": payload_summary,
+                }
+            )
 
         return {
             "assignment_id": assignment_id,
