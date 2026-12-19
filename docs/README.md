@@ -1,6 +1,7 @@
 # Documentation
 
-- [Releases & upgrading](releases.md) — 0.2.8 changes and migration from 0.2.4.
+- [Releases & upgrading](releases.md) — 0.2.9 focused assignment reads, plus
+  the 0.2.8 compact MCP response migration.
 - [Quickstart](quickstart.md) — install, run the server, wire up a client, set
   up your agent, open the dashboard.
 - [Concepts & governance model](concepts.md) — roles, the accepted-truth rule,

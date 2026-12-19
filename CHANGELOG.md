@@ -7,6 +7,28 @@ release `vMAJOR.MINOR.PATCH`, which triggers the build-and-publish workflow.
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-19
+
+### Added
+- Lightweight assignment reads: `get_assignment_contract` returns the task
+  contract without run or event history, `get_assignment_state` returns current
+  status, lease, and event sequence, and `list_assignment_events` returns
+  bounded incremental event summaries after a given sequence.
+
+### Changed
+- Agent onboarding now prefers those focused reads after compact discovery,
+  and keeps `get_assignment_detail`, `get_run_detail`, and `get_event_detail`
+  for full history.
+
+### Fixed
+- Lightweight event summaries keep identity and reference identifiers intact,
+  and restore bounded previews for other summary text.
+
+### Upgrading
+- Upgrade the package and restart MCP clients. Existing databases stay
+  compatible. Refresh agent onboarding with `comem init` so clients use the
+  new focused reads. See the [0.2.9 notes](https://yanqiw.github.io/comem/releases).
+
 ## [0.2.8] - 2026-09-13
 
 This release includes the changes since the last PyPI release, 0.2.4.

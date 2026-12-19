@@ -1,5 +1,44 @@
 # Releases & upgrading
 
+## 0.2.9 — December 19, 2026
+
+This release adds focused assignment reads so agents can inspect one task
+without loading its full run and event history.
+
+### Install or upgrade
+
+```bash
+pip install --upgrade coordination-memory-mcp==0.2.9
+```
+
+For an existing uv tool installation:
+
+```bash
+uv tool upgrade coordination-memory-mcp
+```
+
+Restart your MCP client after upgrading. Existing SQLite databases stay
+compatible. Run `comem init` in each participating repository to refresh the
+managed protocol section and tool adapters, then review the generated changes.
+Keep using the same absolute `COORDINATION_MEMORY_DB` path so agents and the
+dashboard share one store.
+
+### Lightweight assignment reads
+
+After compact discovery, prefer:
+
+- `get_assignment_contract` for task boundaries, allowed paths, acceptance
+  criteria, and context references
+- `get_assignment_state` for current status, active run, lease, and latest
+  event sequence
+- `list_assignment_events` for bounded event summaries after a sequence
+
+Use `get_assignment_detail`, `get_run_detail`, and `get_event_detail` when the
+full history is needed.
+
+See the [tool reference](tools.md) and the
+[full changelog](https://github.com/yanqiw/comem/blob/main/CHANGELOG.md).
+
 ## 0.2.8 — September 13, 2026
 
 This release collects the changes since 0.2.4, the previous PyPI release.

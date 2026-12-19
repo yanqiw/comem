@@ -39,6 +39,13 @@ comem serve
 
 [Read the quickstart →](/quickstart)
 
+## Version 0.2.9
+
+Focused assignment reads return the task contract, current state, and
+incremental event summaries without loading full history.
+
+[Release notes and upgrade guide →](/releases)
+
 ## Version 0.2.8
 
 Compact MCP discovery and acknowledgements reduce response size. Human Resume

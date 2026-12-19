@@ -10,8 +10,8 @@ comem --help
 The package is `coordination-memory-mcp`; the command is `comem`.
 To run without installing: `uvx --from coordination-memory-mcp comem --help`.
 
-Upgrading an existing installation? Read the [0.2.8 upgrade guide](releases.md)
-for the compact MCP response changes and agent onboarding refresh.
+Upgrading an existing installation? Read the [0.2.9 release notes](releases.md)
+for the focused assignment reads and agent onboarding refresh.
 
 ## 2. Run the MCP server
 
